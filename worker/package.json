@@ -1,0 +1,25 @@
+{
+  "name": "rally-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 execute rally --local --file=schema.sql",
+    "db:remote": "wrangler d1 execute rally --remote --file=schema.sql",
+    "deploy": "wrangler deploy",
+    "db:migrate:reset:local": "wrangler d1 execute rally --local --file=migrations/0002_password_reset.sql",
+    "db:migrate:reset:remote": "wrangler d1 execute rally --remote --file=migrations/0002_password_reset.sql",
+    "check": "tsc",
+    "test": "sh test/run.sh",
+    "db:migrate:local": "wrangler d1 execute rally --local --file=migrations/0001_managed_mode.sql",
+    "db:migrate:remote": "wrangler d1 execute rally --remote --file=migrations/0001_managed_mode.sql"
+  },
+  "dependencies": {
+    "hono": "^4.6.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20240909.0",
+    "typescript": "^5.5.0",
+    "wrangler": "^3.78.0"
+  }
+}

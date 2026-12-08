@@ -1,0 +1,38 @@
+-- Rally D1 schema. Dates are 'YYYY-MM-DD' text, timestamps are unix ms. Weekdays: bit 0 = Mon .. bit 6 = Sun.
+CREATE TABLE users(
+  id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE, email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL, display_name TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '',
+  avatar_color TEXT NOT NULL DEFAULT '#B52B70', is_public INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL);
+CREATE TABLE sessions(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL);
+CREATE TABLE rooms(
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, icon INTEGER NOT NULL DEFAULT 0, icon_colors TEXT,
+  mode TEXT NOT NULL CHECK(mode IN ('mutual','managed')), created_by TEXT NOT NULL REFERENCES users(id), created_at INTEGER NOT NULL);
+CREATE TABLE room_members(
+  room_id TEXT NOT NULL REFERENCES rooms(id), user_id TEXT NOT NULL REFERENCES users(id),
+  role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('member','admin')), joined_at TEXT, left_at TEXT,
+  status TEXT NOT NULL CHECK(status IN ('pending','active','archived')), count_on_profile INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY(room_id,user_id));
+CREATE TABLE invites(
+  id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), code TEXT NOT NULL UNIQUE, token TEXT NOT NULL UNIQUE,
+  created_by TEXT NOT NULL REFERENCES users(id)); -- no expiry
+-- Edits are versioned: changing title / category / days ends the old row (archived_at = that day) and inserts a new row
+-- (same origin_id, valid_from = that day), so old days keep their old name and schedule. Archiving only sets archived_at.
+CREATE TABLE habits(
+  id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), origin_id TEXT NOT NULL, title TEXT NOT NULL,
+  category INTEGER CHECK(category IS NULL OR category BETWEEN 0 AND 6), days INTEGER NOT NULL DEFAULT 127 CHECK(days BETWEEN 1 AND 127),
+  assigned_to TEXT, valid_from TEXT NOT NULL, archived_at TEXT);
+CREATE TABLE checkins(
+  id TEXT PRIMARY KEY, habit_id TEXT NOT NULL REFERENCES habits(id), user_id TEXT NOT NULL REFERENCES users(id),
+  date TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(habit_id,user_id,date));
+CREATE TABLE follows(follower_id TEXT NOT NULL, followee_id TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','accepted')), created_at INTEGER NOT NULL, PRIMARY KEY(follower_id,followee_id));
+CREATE TABLE room_invites_direct(room_id TEXT NOT NULL, from_user TEXT NOT NULL, to_user TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(room_id,to_user));
+CREATE TABLE blocks(user_id TEXT NOT NULL, blocked_user_id TEXT NOT NULL, PRIMARY KEY(user_id,blocked_user_id));
+CREATE TABLE notifications(id TEXT PRIMARY KEY, user_id TEXT NOT NULL, type TEXT NOT NULL, payload TEXT NOT NULL, read_at INTEGER, created_at INTEGER NOT NULL);
+CREATE INDEX idx_members_user ON room_members(user_id,status);
+CREATE INDEX idx_habits_room ON habits(room_id);
+CREATE INDEX idx_checkins_habit_date ON checkins(habit_id,date);
+CREATE INDEX idx_checkins_user_date ON checkins(user_id,date);
+CREATE TABLE IF NOT EXISTS rate_limits(key TEXT PRIMARY KEY, n INTEGER NOT NULL, reset_at INTEGER NOT NULL);
+-- social: lists of followers / following and requests are looked up by followee
+CREATE INDEX IF NOT EXISTS idx_follows_followee ON follows(followee_id,status);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id,created_at);
