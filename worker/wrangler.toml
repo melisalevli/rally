@@ -6,7 +6,7 @@ compatibility_date = "2024-09-23"
 directory = "../dist"
 not_found_handling = "single-page-application"
 binding = "ASSETS"
-run_worker_first = true
+run_worker_first = ["/api/*"]
 
 # Password reset mail (Brevo). Both are secrets: npx wrangler secret put BREVO_API_KEY, then MAIL_FROM
 [vars]
