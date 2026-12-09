@@ -251,7 +251,6 @@ textarea.fi{padding:12px 16px;min-height:88px;resize:vertical}.sl{overflow-y:aut
 .md .xc{position:absolute;top:12px;right:12px}.mh{margin:0;padding-right:44px;font-size:1.5rem}
 .md .btns{display:flex;flex-wrap:nowrap;justify-content:center;gap:12px;margin-top:12px;width:100%}.md .btns .pill{flex:0 0 auto;min-width:120px;justify-content:center}
 
-/* ===== synced from the CoHabit.html prototype (rules missing or different; app-specific rules above stay) ===== */
 *, *::before, *::after{box-sizing:inherit}
 html{background:var(--berry);scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:400 16px/1.5 var(--sans)}

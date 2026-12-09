@@ -5,12 +5,15 @@ import {csrf} from 'hono/csrf'
 import {hashPassword,inviteCode,randomToken,sha256,verifyPassword} from './auth'
 import {sendReset} from './mail'
 import type {MailEnv} from './mail'
+
 type Env={Bindings:{DB:D1Database;ASSETS:Fetcher}&MailEnv;Variables:{uid:string}}
 type C=Context<Env>
 const app=new Hono<Env>()
+
 // security headers on every response (API and static files)
 app.use('*',async(c,next)=>{await next();c.header('X-Content-Type-Options','nosniff');c.header('X-Frame-Options','DENY');c.header('Referrer-Policy','no-referrer')})
 app.use('/api/*',csrf()) // refuse cross-site form posts
+
 const DATE=/^\d{4}-\d{2}-\d{2}$/,DAY=864e5
 const addDays=(d:string,n:number)=>new Date(Date.parse(d)+n*DAY).toISOString().slice(0,10)
 const wday=(d:string)=>(new Date(d+'T00:00:00Z').getUTCDay()+6)%7 // 0 Mon .. 6 Sun
@@ -20,12 +23,14 @@ const clientToday=(s:unknown)=>typeof s==='string'&&DATE.test(s)&&Math.abs(Date.
 const body=(c:C)=>c.req.json().catch(()=>({})) as Promise<Record<string,any>>
 
 const normCode=(s:unknown)=>{const r=String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');return r.slice(0,4)+'-'+r.slice(4)} // accepts abcd1234 or ABCD-1234
+
 async function startSession(c:C,uid:string){
   const id=randomToken(),ttl=30*DAY
   await c.env.DB.prepare('INSERT INTO sessions(id,user_id,expires_at) VALUES(?,?,?)').bind(await sha256(id),uid,Date.now()+ttl).run()
   await c.env.DB.prepare('DELETE FROM sessions WHERE expires_at<?').bind(Date.now()).run()
   setCookie(c,'sid',id,{httpOnly:true,secure:c.req.url.startsWith('https'),sameSite:'Lax',path:'/',maxAge:ttl/1000})
 }
+
 const need=async(c:C,next:Next)=>{
   const sid=getCookie(c,'sid'),row=sid?await c.env.DB.prepare('SELECT user_id FROM sessions WHERE id=? AND expires_at>?').bind(await sha256(sid),Date.now()).first<{user_id:string}>():null
   if(!row)return c.json({error:'unauthorized'},401)
@@ -33,6 +38,7 @@ const need=async(c:C,next:Next)=>{
   if(c.req.method!=='GET'&&c.req.method!=='HEAD'&&!await allow(c,'wr:'+row.user_id,120,6e4))return c.json({error:'rate_limited'},429)
   c.set('uid',row.user_id);await next()
 }
+
 const member=(c:C,room:string,uid:string)=>c.env.DB.prepare("SELECT role FROM room_members WHERE room_id=? AND user_id=? AND status='active'").bind(room,uid).first<{role:string}>()
 /** Habit writes: any member in mutual mode, only the admin in managed mode. */
 async function canEditHabits(c:C,room:string,uid:string){
@@ -54,7 +60,7 @@ const limited=(c:C)=>bad(c,'rate_limited',429)
 const maskOk=(n:unknown)=>Number.isInteger(n)&&(n as number)>=1&&(n as number)<=127
 const catOk=(n:unknown)=>n==null||(Number.isInteger(n)&&(n as number)>=0&&(n as number)<=6)
 /** A member's tracking window: the days on which habits count for them, [from, to). `from` is track_from or the join day; `to` is the earlier of track_to and left_at (null = open).
- *  A managed-room admin never ticks, so theirs is empty until the role changes hands (see /transfer-admin). SQL fragments for a room_members row aliased m. */
+-  A managed-room admin never ticks, so theirs is empty until the role changes hands (see /transfer-admin). SQL fragments for a room_members row aliased m. */
 const WIN_FROM='COALESCE(m.track_from,m.joined_at)',WIN_TO='(CASE WHEN m.track_to IS NULL THEN m.left_at WHEN m.left_at IS NULL THEN m.track_to ELSE MIN(m.track_to,m.left_at) END)'
 /** a habit counts for member m only if it is for everybody or names them (managed rooms) */
 const ASSIGNED_TO_ME='(h.assigned_to IS NULL OR EXISTS (SELECT 1 FROM json_each(h.assigned_to) j WHERE j.value=m.user_id))'
@@ -63,7 +69,7 @@ const inWin=(date:string,w:{f:string|null;t:string|null})=>!!w.f&&date>=w.f&&(!w
 const parseAssign=(s:string|null)=>{try{const a=s?JSON.parse(s):null;return Array.isArray(a)?a as string[]:null}catch{return null}}
 const habView=(h:any)=>({...h,assigned_to:parseAssign(h.assigned_to)})
 /** Validate an assignment from a client. undefined/null = everyone. Otherwise 1+ distinct active non-admin members of a managed room.
- *  Returns what to store (JSON, or null when it names everybody, so later joiners get the task too) or false when invalid. */
+-  Returns what to store (JSON, or null when it names everybody, so later joiners get the task too) or false when invalid. */
 async function assignOf(db:D1Database,room:string,v:unknown):Promise<string|null|false>{
   if(v==null)return null
   if(!Array.isArray(v)||!v.length||v.length>200||v.some(x=>typeof x!=='string'))return false
@@ -89,6 +95,7 @@ app.post('/api/signup',async c=>{
   catch{return bad(c,'taken',409)} // someone signed up with the same name or email a moment ago
   await startSession(c,id);return c.json({id,username})
 })
+
 app.post('/api/login',async c=>{
   if(!await allow(c,'li:'+ip(c),20,9e5))return limited(c)
   const {username,password}=await body(c)
@@ -98,6 +105,7 @@ app.post('/api/login',async c=>{
   if(!u||!await verifyPassword(password,u.password_hash))return bad(c,'invalid_credentials',401)
   await startSession(c,u.id);return c.json({id:u.id})
 })
+
 // ---------- forgotten password ----------
 /** Always answers the same, so nobody can learn which emails have an account. The mail is sent after the response, so timing does not tell either. */
 app.post('/api/password/forgot',async c=>{
@@ -118,6 +126,7 @@ app.post('/api/password/forgot',async c=>{
   try{c.executionCtx.waitUntil(job)}catch{await job} // no execution context in the Node tests
   return c.json({ok:true})
 })
+
 app.post('/api/password/reset',async c=>{
   if(!await allow(c,'rp:'+ip(c),10,36e5))return limited(c)
   const {token,password}=await body(c),db=c.env.DB
@@ -130,10 +139,12 @@ app.post('/api/password/reset',async c=>{
     db.prepare('DELETE FROM sessions WHERE user_id=?').bind(row.user_id),db.prepare('DELETE FROM password_resets WHERE user_id=?').bind(row.user_id)])
   deleteCookie(c,'sid',{path:'/'});return c.json({ok:true})
 })
+
 app.post('/api/logout',async c=>{
   const sid=getCookie(c,'sid');if(sid)await c.env.DB.prepare('DELETE FROM sessions WHERE id=?').bind(await sha256(sid)).run()
   deleteCookie(c,'sid',{path:'/'});return c.json({ok:true})
 })
+
 app.get('/api/me',need,async c=>c.json(await c.env.DB.prepare('SELECT id,username,display_name,bio,avatar_color,is_public,email,created_at FROM users WHERE id=?').bind(c.get('uid')).first()))
 
 app.patch('/api/me',need,async c=>{
@@ -149,14 +160,16 @@ app.patch('/api/me',need,async c=>{
   try{await c.env.DB.prepare(`UPDATE users SET ${f.join(',')} WHERE id=?`).bind(...v,c.get('uid')).run()}catch{return bad(c,'username_taken',409)}
   return c.json({ok:true})
 })
+
 app.patch('/api/rooms/:id',need,async c=>{ // name, icon and icon colours: mutual = any member, managed = admin
+  const id=c.req.param('id')!
   const b=await body(c),f:string[]=[],v:unknown[]=[]
   if(b.name!==undefined){const n=String(b.name).trim().slice(0,40);if(!n)return bad(c,'invalid_room');f.push('name=?');v.push(n)}
   if(b.icon===0||b.icon===1||b.icon===2){f.push('icon=?');v.push(b.icon)}
   if(Array.isArray(b.icon_colors)&&b.icon_colors.length===2&&b.icon_colors.every((x:unknown)=>typeof x==='string'&&/^#[0-9a-fA-F]{6}$/.test(x))){f.push('icon_colors=?');v.push(JSON.stringify(b.icon_colors))}
   if(!f.length)return c.json({ok:true})
-  if(!await canEditHabits(c,c.req.param('id'),c.get('uid')))return no(c,c.req.param('id'))
-  await c.env.DB.prepare(`UPDATE rooms SET ${f.join(',')} WHERE id=?`).bind(...v,c.req.param('id')).run();return c.json({ok:true})
+  if(!await canEditHabits(c,id,c.get('uid')))return no(c,id)
+  await c.env.DB.prepare(`UPDATE rooms SET ${f.join(',')} WHERE id=?`).bind(...v,id).run();return c.json({ok:true})
 })
 
 // ---------- rooms ----------
@@ -171,14 +184,18 @@ async function roomViews(db:D1Database,ids:string[],viewer:string){
     db.prepare(`SELECT m.room_id,m.user_id,u.display_name FROM room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id IN (${q}) AND m.status='pending'`).bind(...ids).all<any>()])
   return rooms.results.map(r=>({...r,icon_colors:r.icon_colors?JSON.parse(r.icon_colors):null,members:mem.results.filter(m=>m.room_id===r.id&&!hide.has(m.user_id)),habits:hab.results.filter(h=>h.room_id===r.id).map(habView),pending:pen.results.filter(m=>m.room_id===r.id&&!hide.has(m.user_id))}))
 }
+
 app.get('/api/rooms',need,async c=>{
   const ids=(await c.env.DB.prepare("SELECT room_id FROM room_members WHERE user_id=? AND status='active'").bind(c.get('uid')).all<{room_id:string}>()).results.map(r=>r.room_id)
   return c.json(await roomViews(c.env.DB,ids,c.get('uid')))
 })
+
 app.get('/api/rooms/:id',need,async c=>{
-  if(!await member(c,c.req.param('id'),c.get('uid')))return bad(c,'not_found',404)
-  return c.json((await roomViews(c.env.DB,[c.req.param('id')],c.get('uid')))[0])
+  const id=c.req.param('id')!
+  if(!await member(c,id,c.get('uid')))return bad(c,'not_found',404)
+  return c.json((await roomViews(c.env.DB,[id],c.get('uid')))[0])
 })
+
 app.post('/api/rooms',need,async c=>{
   const b=await body(c),uid=c.get('uid'),today=clientToday(b.today)
   if(!today)return bad(c,'bad_date')
@@ -207,6 +224,7 @@ app.post('/api/me/password',need,async c=>{ // change password; every other sess
     db.prepare('DELETE FROM password_resets WHERE user_id=?').bind(uid)])
   return c.json({ok:true})
 })
+
 /** Delete my account and everything of mine. Rooms nobody else belongs to are erased; in the others my ticks and membership go and the room keeps its other members. */
 app.post('/api/me/delete',need,async c=>{
   const uid=c.get('uid'),db=c.env.DB,today=clientToday((await body(c)).today)||new Date().toISOString().slice(0,10)
@@ -229,6 +247,7 @@ app.post('/api/me/delete',need,async c=>{
     db.prepare('DELETE FROM notifications WHERE user_id=?').bind(uid),db.prepare('DELETE FROM users WHERE id=?').bind(uid))
   await db.batch(st);deleteCookie(c,'sid',{path:'/'});return c.json({ok:true})
 })
+
 app.get('/api/notifications',need,async c=>{
   await c.env.DB.prepare("DELETE FROM notifications WHERE user_id=? AND type='followed' AND created_at<?").bind(c.get('uid'),Date.now()-30*864e5).run() // "followed you" is only news for a month
   const rows=(await c.env.DB.prepare('SELECT id,type,payload,read_at,created_at FROM notifications WHERE user_id=? ORDER BY created_at DESC LIMIT 50').bind(c.get('uid')).all<any>()).results
@@ -244,7 +263,9 @@ app.get('/api/notifications',need,async c=>{
     if(m)r.payload.room_name=m.name}
   return c.json(out)
 })
+
 app.post('/api/notifications/read',need,async c=>{await c.env.DB.prepare('UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL').bind(Date.now(),c.get('uid')).run();return c.json({ok:true})})
+
 app.get('/api/me/history',need,async c=>{ // everything the Profile page needs, my own rows only (active and archived rooms)
   const uid=c.get('uid'),db=c.env.DB
   const [mem,habits,done]=await Promise.all([
@@ -253,22 +274,25 @@ app.get('/api/me/history',need,async c=>{ // everything the Profile page needs, 
     db.prepare('SELECT habit_id,date FROM checkins WHERE user_id=?').bind(uid).all<{habit_id:string;date:string}>()])
   return c.json({rooms:mem.results,habits:habits.results,done:done.results.map(d=>[d.habit_id,d.date])})
 })
+
 app.patch('/api/rooms/:id/me',need,async c=>{ // "count this room on my profile"
+  const room=c.req.param('id')!
   const b=await body(c)
   if(typeof b.count_on_profile!=='boolean')return bad(c,'bad_request')
-  await c.env.DB.prepare("UPDATE room_members SET count_on_profile=? WHERE room_id=? AND user_id=? AND status IN ('active','archived')").bind(b.count_on_profile?1:0,c.req.param('id'),c.get('uid')).run()
+  await c.env.DB.prepare("UPDATE room_members SET count_on_profile=? WHERE room_id=? AND user_id=? AND status IN ('active','archived')").bind(b.count_on_profile?1:0,room,c.get('uid')).run()
   return c.json({ok:true})
 })
 
 app.post('/api/rooms/:id/invite/renew',need,async c=>{ // new code and link; the old ones stop working. mutual: any member, managed: admin
-  const room=c.req.param('id')
+  const room=c.req.param('id')!
   if(!await canEditHabits(c,room,c.get('uid')))return no(c,room)
   const code=inviteCode(),token=randomToken(16)
   await c.env.DB.prepare('UPDATE invites SET code=?,token=? WHERE room_id=?').bind(code,token,room).run()
   return c.json({code,token})
 })
+
 app.post('/api/rooms/:id/remove/:user',need,async c=>{ // same code path as leaving: the member's copy moves to their own archive
-  const room=c.req.param('id'),target=c.req.param('user'),today=clientToday((await body(c)).today),db=c.env.DB
+  const room=c.req.param('id')!,target=c.req.param('user')!,today=clientToday((await body(c)).today),db=c.env.DB
   if(!today)return bad(c,'bad_date')
   if(target===c.get('uid')||!await canEditHabits(c,room,c.get('uid')))return no(c,room) // mutual: any member, managed: admin
   const t=await db.prepare("SELECT role FROM room_members WHERE room_id=? AND user_id=? AND status='active'").bind(room,target).first<{role:string}>()
@@ -300,7 +324,7 @@ app.post('/api/rooms/:id/transfer-admin',need,async c=>{
 
 // ---------- leave / delete (one code path: the affected members' status becomes archived, left_at set) ----------
 app.post('/api/rooms/:id/leave',need,async c=>{
-  const today=clientToday((await body(c)).today),room=c.req.param('id'),uid=c.get('uid')
+  const today=clientToday((await body(c)).today),room=c.req.param('id')!,uid=c.get('uid')
   if(!today)return bad(c,'bad_date')
   const m=await member(c,room,uid);if(!m)return bad(c,'not_found',404)
   if(m.role==='admin'){ // a managed room needs its admin: hand the role over first (or delete the room)
@@ -309,8 +333,9 @@ app.post('/api/rooms/:id/leave',need,async c=>{
   await c.env.DB.prepare("UPDATE room_members SET status='archived',left_at=? WHERE room_id=? AND user_id=?").bind(today,room,uid).run()
   return c.json({ok:true})
 })
+
 app.post('/api/rooms/:id/delete',need,async c=>{ // mutual: any member, managed: admin only. Every active member's copy moves to their own archive.
-  const today=clientToday((await body(c)).today),room=c.req.param('id'),db=c.env.DB
+  const today=clientToday((await body(c)).today),room=c.req.param('id')!,db=c.env.DB
   if(!today)return bad(c,'bad_date')
   const m=await member(c,room,c.get('uid'));if(!m)return bad(c,'not_found',404)
   const r=await db.prepare('SELECT mode FROM rooms WHERE id=?').bind(room).first<{mode:string}>()
@@ -322,7 +347,7 @@ app.post('/api/rooms/:id/delete',need,async c=>{ // mutual: any member, managed:
 
 /** Delete an archived room from MY archive: my check-ins and my membership go; when nobody is left, the room, habits and invites are erased too. */
 app.post('/api/rooms/:id/archive/delete',need,async c=>{
-  const room=c.req.param('id'),uid=c.get('uid'),db=c.env.DB
+  const room=c.req.param('id')!,uid=c.get('uid'),db=c.env.DB
   if(!await db.prepare("SELECT 1 FROM room_members WHERE room_id=? AND user_id=? AND status='archived'").bind(room,uid).first())return bad(c,'not_found',404)
   await db.batch([db.prepare('DELETE FROM checkins WHERE user_id=? AND habit_id IN (SELECT id FROM habits WHERE room_id=?)').bind(uid,room),db.prepare('DELETE FROM room_members WHERE room_id=? AND user_id=?').bind(room,uid)])
   const rest=await db.prepare('SELECT COUNT(*) AS n FROM room_members WHERE room_id=?').bind(room).first<{n:number}>()
@@ -332,18 +357,19 @@ app.post('/api/rooms/:id/archive/delete',need,async c=>{
 
 // ---------- habits (versioned) ----------
 app.post('/api/rooms/:id/habits',need,async c=>{
-  const b=await body(c),room=c.req.param('id'),today=clientToday(b.today),title=String(b.title||'').trim().slice(0,80)
+  const b=await body(c),room=c.req.param('id')!,today=clientToday(b.today),title=String(b.title||'').trim().slice(0,80)
   if(!today||!title||!catOk(b.category)||(b.days!=null&&!maskOk(b.days)))return bad(c,'invalid_habit')
   if(!await canEditHabits(c,room,c.get('uid')))return no(c,room)
-  const as=await assignOf(c.env.DB,room!,b.assigned_to);if(as===false)return bad(c,'invalid_assign')
+  const as=await assignOf(c.env.DB,room,b.assigned_to);if(as===false)return bad(c,'invalid_assign')
   const id=crypto.randomUUID()
   await c.env.DB.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,assigned_to,valid_from) VALUES(?,?,?,?,?,?,?,?)').bind(id,room,id,title,b.category??null,b.days??127,as,today).run()
   return c.json({id},201)
 })
+
 app.patch('/api/habits/:id',need,async c=>{
   const b=await body(c),today=clientToday(b.today),db=c.env.DB
   if(!today)return bad(c,'bad_date')
-  const h=await db.prepare('SELECT * FROM habits WHERE id=? AND archived_at IS NULL').bind(c.req.param('id')).first<any>()
+  const h=await db.prepare('SELECT * FROM habits WHERE id=? AND archived_at IS NULL').bind(c.req.param('id')!).first<any>()
   if(!h)return bad(c,'not_found',404)
   if(!await canEditHabits(c,h.room_id,c.get('uid')))return no(c,h.room_id)
   if(b.archived===true){await db.prepare('UPDATE habits SET archived_at=? WHERE id=?').bind(today,h.id).run();return c.json({ok:true})}
@@ -363,7 +389,7 @@ app.patch('/api/habits/:id',need,async c=>{
 app.post('/api/habits/:id/checkin',need,async c=>{
   const b=await body(c),uid=c.get('uid'),db=c.env.DB,today=clientToday(b.today),date=b.date
   if(!today||typeof date!=='string'||!DATE.test(date)||(date!==today&&date!==addDays(today,-1)))return bad(c,'date_not_allowed')
-  const h=await db.prepare('SELECT h.*,r.mode FROM habits h JOIN rooms r ON r.id=h.room_id WHERE h.id=?').bind(c.req.param('id')).first<any>()
+  const h=await db.prepare('SELECT h.*,r.mode FROM habits h JOIN rooms r ON r.id=h.room_id WHERE h.id=?').bind(c.req.param('id')!).first<any>()
   if(!h)return bad(c,'not_found',404)
   const m=await db.prepare(`SELECT m.role,${WIN_FROM} AS f,${WIN_TO} AS t FROM room_members m WHERE m.room_id=? AND m.user_id=? AND m.status='active'`).bind(h.room_id,uid).first<{role:string;f:string|null;t:string|null}>()
   if(!m)return bad(c,'not_found',404)
@@ -376,9 +402,10 @@ app.post('/api/habits/:id/checkin',need,async c=>{
   await db.prepare('INSERT INTO checkins(id,habit_id,user_id,date,created_at) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),h.id,uid,date,Date.now()).run()
   return c.json({done:true})
 })
+
 /** One query for heatmap and table: all ticks of the room's active members between two dates. Habits (incl. archived) come along so old days keep their names. */
 app.get('/api/rooms/:id/checkins',need,async c=>{
-  const room=c.req.param('id'),from=c.req.query('from')||'',to=c.req.query('to')||''
+  const room=c.req.param('id')!,from=c.req.query('from')||'',to=c.req.query('to')||''
   if(!DATE.test(from)||!DATE.test(to)||Date.parse(to)-Date.parse(from)>62*DAY)return bad(c,'bad_date') // at most about two months per request
   if(!await member(c,room,c.get('uid')))return bad(c,'not_found',404)
   const db=c.env.DB
@@ -391,9 +418,11 @@ app.get('/api/rooms/:id/checkins',need,async c=>{
 
 // ---------- invite and join ----------
 app.get('/api/rooms/:id/invite',need,async c=>{
-  if(!await member(c,c.req.param('id'),c.get('uid')))return bad(c,'not_found',404)
-  return c.json(await c.env.DB.prepare('SELECT code,token FROM invites WHERE room_id=?').bind(c.req.param('id')).first())
+  const room=c.req.param('id')!
+  if(!await member(c,room,c.get('uid')))return bad(c,'not_found',404)
+  return c.json(await c.env.DB.prepare('SELECT code,token FROM invites WHERE room_id=?').bind(room).first())
 })
+
 /** Code join: needs approval from another active member. Link (token) join: active straight away. */
 async function notifyJoin(db:D1Database,room:string,uid:string){ // every active member gets a join request notification
   const [u,r,mem]=await Promise.all([db.prepare('SELECT username,display_name FROM users WHERE id=?').bind(uid).first<any>(),db.prepare('SELECT name FROM rooms WHERE id=?').bind(room).first<any>(),
@@ -401,6 +430,7 @@ async function notifyJoin(db:D1Database,room:string,uid:string){ // every active
   const payload=JSON.stringify({room_id:room,room_name:r?.name,user_id:uid,username:u?.username,display_name:u?.display_name})
   if(mem.results.length)await db.batch(mem.results.map(m=>db.prepare("INSERT INTO notifications(id,user_id,type,payload,created_at) VALUES(?,?,'join_request',?,?)").bind(crypto.randomUUID(),m.user_id,payload,Date.now())))
 }
+
 app.post('/api/join',need,async c=>{
   const b=await body(c),uid=c.get('uid'),today=clientToday(b.today),db=c.env.DB
   if(!await allow(c,'jn:'+uid,10,6e5))return limited(c)
@@ -415,18 +445,20 @@ app.post('/api/join',need,async c=>{
   if(status==='pending')await notifyJoin(db,inv.room_id,uid)
   return c.json({status})
 })
+
 app.post('/api/rooms/:id/members/:user/:decision',need,async c=>{
-  const room=c.req.param('id'),target=c.req.param('user'),d=c.req.param('decision'),b=await body(c),today=clientToday(b.today),db=c.env.DB
+  const room=c.req.param('id')!,target=c.req.param('user')!,d=c.req.param('decision')!,b=await body(c),today=clientToday(b.today),db=c.env.DB
   if(!today||(d!=='approve'&&d!=='reject'))return bad(c,'bad_request')
   if(!await member(c,room,c.get('uid')))return bad(c,'not_found',404)
   if(target===c.get('uid'))return bad(c,'forbidden',403) // any active member except the requester
   const p=await db.prepare("SELECT 1 FROM room_members WHERE room_id=? AND user_id=? AND status='pending'").bind(room,target).first()
   if(!p)return bad(c,'not_found',404)
-  if(d==='approve'&&await blockedInRoom(db,room!,target!))return bad(c,'cannot_join',409) // a block appeared after the request
+  if(d==='approve'&&await blockedInRoom(db,room,target))return bad(c,'cannot_join',409) // a block appeared after the request
   await (d==='approve'?db.prepare("UPDATE room_members SET status='active',joined_at=? WHERE room_id=? AND user_id=?").bind(today,room,target):db.prepare('DELETE FROM room_members WHERE room_id=? AND user_id=?').bind(room,target)).run()
   await db.prepare("DELETE FROM notifications WHERE type='join_request' AND json_extract(payload,'$.room_id')=? AND json_extract(payload,'$.user_id')=?").bind(room,target).run() // answered: gone for everyone
   return c.json({ok:true})
 })
+
 // ---------- social: follow, block, friends, direct room invites ----------
 // Rules: public profile = "Follow" is instant, private = "Request" (pending until the owner approves). Blocking removes follows both ways and hides each side from the other (404).
 const UL='u.id,u.username,u.display_name,u.avatar_color'
@@ -449,6 +481,7 @@ app.get('/api/me/social',need,async c=>{ // my own counts + pending follow reque
     db.prepare(`SELECT ${UL} FROM follows f JOIN users u ON u.id=f.follower_id WHERE f.followee_id=? AND f.status='pending' ORDER BY f.created_at`).bind(uid).all()])
   return c.json({followers,following,requests:req.results})
 })
+
 app.get('/api/users/search',need,async c=>{ // prefix match, at least 2 characters; not me, nobody blocked either way. People I already follow are listed too (the client shows them as Following)
   const uid=c.get('uid'),db=c.env.DB,q=String(c.req.query('q')||'').replace(/^@/,'').trim().toLowerCase()
   if(q.length<2||q.length>20)return c.json([])
@@ -461,16 +494,18 @@ app.get('/api/users/search',need,async c=>{ // prefix match, at least 2 characte
     ORDER BY u.username LIMIT 10`).bind(uid,uid,uid,q.replace(/[\\%_]/g,'\\$&')+'%',uid,uid).all<any>()
   return c.json(r.results.map(x=>({...x,requested:!!x.requested,following:!!x.following})))
 })
+
 app.get('/api/users/:username',need,async c=>{
-  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username')!)
   if(!u||(u.id!==uid&&await isBlocked(db,uid,u.id)))return bad(c,'not_found',404) // blocked either way: never reveal the account
   const [followers,following,mine,theirs]=await Promise.all([count(db,'followee_id',u.id),count(db,'follower_id',u.id),relOf(db,uid,u.id),relOf(db,u.id,uid)])
   const rel=(mine?.status??'none') as 'none'|'pending'|'accepted'
   return c.json({id:u.id,username:u.username,display_name:u.display_name,bio:u.bio,avatar_color:u.avatar_color,is_public:u.is_public,created_at:u.created_at,followers,following,rel,
     follows_me:theirs?.status==='accepted',can_see:u.id===uid||!!u.is_public||rel==='accepted',self:u.id===uid})
 })
+
 app.get('/api/users/:username/follows/:kind',need,async c=>{ // followers / following list: own, public, or accepted followers only; blocked users are never listed
-  const uid=c.get('uid'),db=c.env.DB,kind=c.req.param('kind'),u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,kind=c.req.param('kind')!,u=await byName(db,c.req.param('username')!)
   if((kind!=='followers'&&kind!=='following')||!u||(u.id!==uid&&await isBlocked(db,uid,u.id)))return bad(c,'not_found',404)
   if(!await canSee(db,uid,u))return bad(c,'forbidden',403)
   const [pick,own]=kind==='followers'?['f.follower_id','f.followee_id']:['f.followee_id','f.follower_id']
@@ -478,9 +513,10 @@ app.get('/api/users/:username/follows/:kind',need,async c=>{ // followers / foll
     AND u.id NOT IN (SELECT blocked_user_id FROM blocks WHERE user_id=?) AND u.id NOT IN (SELECT user_id FROM blocks WHERE blocked_user_id=?) ORDER BY f.created_at DESC LIMIT 200`).bind(u.id,uid,uid).all()
   return c.json(r.results)
 })
+
 /** Someone else's profile statistics: only rooms they count on their profile. Room names and habit titles stay private (only categories are used). */
 app.get('/api/users/:username/history',need,async c=>{
-  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username')!)
   if(!u||(u.id!==uid&&await isBlocked(db,uid,u.id)))return bad(c,'not_found',404)
   if(!await canSee(db,uid,u))return bad(c,'forbidden',403)
   const [rooms,habits,done]=await Promise.all([
@@ -489,17 +525,19 @@ app.get('/api/users/:username/history',need,async c=>{
     db.prepare("SELECT k.habit_id,k.date FROM checkins k JOIN habits h ON h.id=k.habit_id JOIN room_members m ON m.room_id=h.room_id AND m.user_id=k.user_id AND m.status IN ('active','archived') AND m.joined_at IS NOT NULL AND m.count_on_profile=1 WHERE k.user_id=?").bind(u.id).all<{habit_id:string;date:string}>()])
   return c.json({rooms:rooms.results,habits:habits.results,done:done.results.map(d=>[d.habit_id,d.date])})
 })
+
 app.get('/api/users/:username/invitable',need,async c=>{ // my rooms they are not part of yet (no membership in any state, no block in the way)
-  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username')!)
   if(!u||await isBlocked(db,uid,u.id))return bad(c,'not_found',404)
   const r=await db.prepare("SELECT room_id FROM room_members WHERE user_id=? AND status='active' AND room_id NOT IN (SELECT room_id FROM room_members WHERE user_id=?)").bind(uid,u.id).all<{room_id:string}>()
   const ok:string[]=[];for(const x of r.results)if(!await blockedInRoom(db,x.room_id,u.id))ok.push(x.room_id)
   return c.json(ok)
 })
+
 app.post('/api/users/:username/follow',need,async c=>{
   const uid=c.get('uid'),db=c.env.DB
   if(!await allow(c,'fo:'+uid,60,6e5))return limited(c)
-  const u=await byName(db,c.req.param('username'))
+  const u=await byName(db,c.req.param('username')!)
   if(!u||await isBlocked(db,uid,u.id))return bad(c,'not_found',404)
   if(u.id===uid)return bad(c,'forbidden',403)
   const old=await relOf(db,uid,u.id);if(old)return c.json({status:old.status})
@@ -510,36 +548,42 @@ app.post('/api/users/:username/follow',need,async c=>{
   await db.batch([dropNote(db,u.id,type,uid),db.prepare("INSERT INTO notifications(id,user_id,type,payload,created_at) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),u.id,type,JSON.stringify({user_id:uid,username:m?.username,display_name:m?.display_name}),Date.now())])
   return c.json({status})
 })
+
 app.post('/api/users/:username/unfollow',need,async c=>{ // also cancels a pending request
-  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username')!)
   if(!u)return bad(c,'not_found',404)
   await db.batch([db.prepare('DELETE FROM follows WHERE follower_id=? AND followee_id=?').bind(uid,u.id),dropNote(db,u.id,'follow_request',uid),dropNote(db,u.id,'followed',uid)])
   return c.json({ok:true})
 })
+
 app.post('/api/users/:username/remove-follower',need,async c=>{
-  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username')!)
   if(!u)return bad(c,'not_found',404)
   await db.batch([db.prepare('DELETE FROM follows WHERE follower_id=? AND followee_id=?').bind(u.id,uid),dropNote(db,uid,'followed',u.id)])
   return c.json({ok:true})
 })
+
 app.post('/api/follow-requests/:user/:decision',need,async c=>{ // :user = the requester's id (from the notification)
-  const uid=c.get('uid'),db=c.env.DB,target=c.req.param('user'),d=c.req.param('decision')
+  const uid=c.get('uid'),db=c.env.DB,target=c.req.param('user')!,d=c.req.param('decision')!
   if(d!=='approve'&&d!=='reject')return bad(c,'bad_request')
   if(!await db.prepare("SELECT 1 FROM follows WHERE follower_id=? AND followee_id=? AND status='pending'").bind(target,uid).first())return bad(c,'not_found',404)
   await db.batch([d==='approve'?db.prepare("UPDATE follows SET status='accepted' WHERE follower_id=? AND followee_id=?").bind(target,uid):db.prepare('DELETE FROM follows WHERE follower_id=? AND followee_id=?').bind(target,uid),
     dropNote(db,uid,'follow_request',target)])
   return c.json({ok:true})
 })
+
 app.get('/api/friends',need,async c=>{ // people I follow who follow me back
   const r=await c.env.DB.prepare(`SELECT ${UL} FROM follows a JOIN follows b ON b.follower_id=a.followee_id AND b.followee_id=a.follower_id AND b.status='accepted' JOIN users u ON u.id=a.followee_id WHERE a.follower_id=? AND a.status='accepted' ORDER BY u.username`).bind(c.get('uid')).all()
   return c.json(r.results)
 })
+
 app.get('/api/blocks',need,async c=>{
   const r=await c.env.DB.prepare(`SELECT ${UL} FROM blocks b JOIN users u ON u.id=b.blocked_user_id WHERE b.user_id=? ORDER BY u.username`).bind(c.get('uid')).all()
   return c.json(r.results)
 })
+
 app.post('/api/users/:username/block',need,async c=>{ // follows both ways, direct invites and their notifications disappear
-  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username')!)
   if(!u)return bad(c,'not_found',404)
   if(u.id===uid)return bad(c,'forbidden',403)
   await db.batch([db.prepare('INSERT OR IGNORE INTO blocks(user_id,blocked_user_id) VALUES(?,?)').bind(uid,u.id),
@@ -548,17 +592,19 @@ app.post('/api/users/:username/block',need,async c=>{ // follows both ways, dire
     db.prepare("DELETE FROM notifications WHERE type IN ('follow_request','followed','room_invite') AND ((user_id=? AND json_extract(payload,'$.user_id')=?) OR (user_id=? AND json_extract(payload,'$.user_id')=?))").bind(uid,u.id,u.id,uid)])
   return c.json({ok:true})
 })
+
 app.post('/api/users/:username/unblock',need,async c=>{
-  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username'))
+  const uid=c.get('uid'),db=c.env.DB,u=await byName(db,c.req.param('username')!)
   if(!u)return bad(c,'not_found',404)
   await db.prepare('DELETE FROM blocks WHERE user_id=? AND blocked_user_id=?').bind(uid,u.id).run()
   return c.json({ok:true})
 })
+
 /** Invite a friend (mutual follow) to one of my rooms. Being invited counts as a member's approval: accepting joins straight away. */
 app.post('/api/users/:username/invite',need,async c=>{
   const uid=c.get('uid'),db=c.env.DB,b=await body(c),room=String(b.room_id||'')
   if(!await allow(c,'iv:'+uid,20,6e5))return limited(c)
-  const u=await byName(db,c.req.param('username'))
+  const u=await byName(db,c.req.param('username')!)
   if(!u||await isBlocked(db,uid,u.id))return bad(c,'not_found',404)
   if(u.id===uid)return bad(c,'forbidden',403)
   if(!await member(c,room,uid))return bad(c,'not_found',404)
@@ -573,8 +619,9 @@ app.post('/api/users/:username/invite',need,async c=>{
     db.prepare("INSERT INTO notifications(id,user_id,type,payload,created_at) VALUES(?,?,'room_invite',?,?)").bind(crypto.randomUUID(),u.id,JSON.stringify({room_id:room,room_name:r?.name,user_id:uid,username:m?.username,display_name:m?.display_name}),Date.now())])
   return c.json({ok:true})
 })
+
 app.post('/api/rooms/:id/invite-response',need,async c=>{ // the invited user answers: approve = join now, reject = decline
-  const uid=c.get('uid'),db=c.env.DB,room=c.req.param('id'),b=await body(c),today=clientToday(b.today),d=b.decision
+  const uid=c.get('uid'),db=c.env.DB,room=c.req.param('id')!,b=await body(c),today=clientToday(b.today),d=b.decision
   if(!today||(d!=='approve'&&d!=='reject'))return bad(c,'bad_request')
   const inv=await db.prepare("SELECT 1 FROM room_invites_direct WHERE room_id=? AND to_user=? AND status='pending'").bind(room,uid).first()
   if(!inv)return bad(c,'not_found',404)
@@ -583,10 +630,15 @@ app.post('/api/rooms/:id/invite-response',need,async c=>{ // the invited user an
   if(d==='reject'||!live){await db.batch([db.prepare("UPDATE room_invites_direct SET status='rejected' WHERE room_id=? AND to_user=?").bind(room,uid),gone]);return d==='reject'?c.json({ok:true}):bad(c,'not_found',404)}
   const old=await db.prepare('SELECT status FROM room_members WHERE room_id=? AND user_id=?').bind(room,uid).first<{status:string}>()
   if(old){await db.batch([db.prepare("UPDATE room_invites_direct SET status='rejected' WHERE room_id=? AND to_user=?").bind(room,uid),gone]);return bad(c,old.status==='archived'?'archived_member':'already_member',409)}
-  if(await blockedInRoom(db,room!,uid)){await db.batch([db.prepare("UPDATE room_invites_direct SET status='rejected' WHERE room_id=? AND to_user=?").bind(room,uid),gone]);return bad(c,'cannot_join',409)} // a block appeared after the invite
+  if(await blockedInRoom(db,room,uid)){await db.batch([db.prepare("UPDATE room_invites_direct SET status='rejected' WHERE room_id=? AND to_user=?").bind(room,uid),gone]);return bad(c,'cannot_join',409)} // a block appeared after the invite
   await db.batch([db.prepare("INSERT INTO room_members(room_id,user_id,role,joined_at,status) VALUES(?,?,'member',?,'active')").bind(room,uid,today),
     db.prepare("UPDATE room_invites_direct SET status='accepted' WHERE room_id=? AND to_user=?").bind(room,uid),gone])
   return c.json({ok:true})
 })
-app.all('*',c=>c.env.ASSETS.fetch(c.req.raw)) // not an API route: serve the built frontend
+
+app.all('*',async c=>{
+  if(c.req.path.startsWith('/api/'))return bad(c,'not_found',404)
+  return c.env.ASSETS.fetch(c.req.raw)
+})
+
 export default app

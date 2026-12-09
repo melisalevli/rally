@@ -1,11 +1,18 @@
 const enc=new TextEncoder()
 const b64=(b:Uint8Array)=>btoa(String.fromCharCode(...b))
-const unb64=(s:string)=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
-// Workers cap PBKDF2 at 100,000 iterations
-const derive=async(pw:string,salt:Uint8Array)=>new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:100_000},await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']),256))
-export async function hashPassword(pw:string){const salt=crypto.getRandomValues(new Uint8Array(16));return `${b64(salt)}$${b64(await derive(pw,salt))}`}
+const unb64=(s:string):Uint8Array<ArrayBuffer>=>{
+  const bin=atob(s)
+  const out=new Uint8Array(new ArrayBuffer(bin.length))
+  for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i)
+  return out
+}
+const derive=async(pw:string,salt:Uint8Array<ArrayBuffer>):Promise<Uint8Array<ArrayBuffer>>=>new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:100_000},await crypto.subtle.importKey('raw',enc.encode(pw),'PBKDF2',false,['deriveBits']),256))
+export async function hashPassword(pw:string){
+  const salt=crypto.getRandomValues(new Uint8Array(new ArrayBuffer(16)))
+  return `${b64(salt)}$${b64(await derive(pw,salt))}`
+}
 export async function verifyPassword(pw:string,stored:string){
-  const [s,h]=stored.split('$'),a=await derive(pw,unb64(s)),b=unb64(h);let diff=a.length^b.length
+  const [s='',h='']=stored.split('$'),a=await derive(pw,unb64(s)),b=unb64(h);let diff=a.length^b.length
   for(let i=0;i<a.length;i++)diff|=a[i]^(b[i]??0)
   return diff===0}
 export const randomToken=(bytes=32)=>[...crypto.getRandomValues(new Uint8Array(bytes))].map(x=>x.toString(16).padStart(2,'0')).join('')

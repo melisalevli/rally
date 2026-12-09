@@ -6,7 +6,7 @@
     "dev": "wrangler dev",
     "db:local": "wrangler d1 execute rally --local --file=schema.sql",
     "db:remote": "wrangler d1 execute rally --remote --file=schema.sql",
-    "deploy": "wrangler deploy",
+    "deploy": "npm --prefix .. run build && wrangler deploy",
     "db:migrate:reset:local": "wrangler d1 execute rally --local --file=migrations/0002_password_reset.sql",
     "db:migrate:reset:remote": "wrangler d1 execute rally --remote --file=migrations/0002_password_reset.sql",
     "check": "tsc",
