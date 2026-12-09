@@ -5,8 +5,9 @@ export const TODAY_ISO=iso(TODAY.y,TODAY.m,TODAY.d) // the device's date; the se
 export class ApiError extends Error{constructor(public code:string,public status:number){super(code)}}
 export async function api<T=unknown>(method:'GET'|'POST'|'PATCH',path:string,body?:Record<string,unknown>):Promise<T>{
   const r=await fetch('/api'+path,{method,credentials:'same-origin',headers:method==='GET'?undefined:{'Content-Type':'application/json'},body:method==='GET'?undefined:JSON.stringify({today:TODAY_ISO,...body})})
-  const j=await r.json().catch(()=>({}))
-  if(!r.ok)throw new ApiError(j.error||'error',r.status)
+  const j=await r.json().catch(()=>null)
+  if(!r.ok)throw new ApiError(j?.error||'error',r.status)
+  if(j===null)throw new ApiError('bad_response',r.status) // 200 but not JSON (an HTML page, say): never treat that as a result
   return j as T
 }
 export interface User{id:string;username:string;display_name:string;bio:string;avatar_color:string;is_public:number;email?:string;created_at?:number}
