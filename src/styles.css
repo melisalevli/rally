@@ -981,3 +981,11 @@ h2 .tag{font-size:.7rem;vertical-align:middle;margin-left:8px}
 .tdl .lb.tdh{margin:0}.tdl .lb.tdh:not(:first-child){margin-top:12px}
 .lks{display:flex;gap:20px;flex-wrap:wrap;justify-content:center}
 .fpr{display:flex;justify-content:space-between;align-items:baseline;gap:4px 14px;flex-wrap:wrap}.fpr .err{margin:0;text-align:right;margin-left:auto}
+/* phones: dropdowns and pop-ups are centred, fixed, and above everything */
+.hero:has(.pop){z-index:40}
+.md{max-height:calc(100dvh - 40px);overflow:auto}
+@media(max-width:820px){
+.pop{position:fixed;left:50%!important;right:auto!important;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100vw - 40px));max-height:calc(100dvh - 40px);overflow:auto;z-index:50;}
+.hero:has(.pop)::after{content:'';position:fixed;inset:0;z-index:45;background:rgba(41,38,48,.45)}
+.ov{z-index:60}.md{z-index:61}.toast{z-index:70}
+}

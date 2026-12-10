@@ -8,7 +8,7 @@ import type {HHab,Hist} from './stats'
 type Ticks=Record<string,boolean>
 export interface Notif{id:string;type:string;payload:{room_id?:string;room_name?:string;user_id:string;username:string;display_name:string};read_at:number|null;created_at:number}
 type NewHabit={title:string;category:number|null;days:number}
-interface S{ready:boolean;perr:string;social:Social;refreshSocial:()=>Promise<void>;me:User|null;hist:Hist;notifs:Notif[];readNotifs:()=>void;tickDay:(habit:string,date:string)=>Promise<boolean>;answerNotif:(n:Notif,d:'approve'|'reject')=>Promise<void>;profile:Profile;setProfile:(p:Partial<Profile>)=>void;rooms:Room[];ticks:Ticks;toggle:(k:string)=>void
+interface S{ready:boolean;perr:string;saved:boolean;flushProfile:()=>Promise<void>;social:Social;refreshSocial:()=>Promise<void>;me:User|null;hist:Hist;notifs:Notif[];readNotifs:()=>void;tickDay:(habit:string,date:string)=>Promise<boolean>;answerNotif:(n:Notif,d:'approve'|'reject')=>Promise<void>;profile:Profile;setProfile:(p:Partial<Profile>)=>void;rooms:Room[];ticks:Ticks;toggle:(k:string)=>void
   login:(u:string,p:string)=>Promise<void>;signup:(u:string,e:string,p:string)=>Promise<void>;logout:()=>Promise<void>
   addRoom:(b:{name:string;icon:number;mode:string;habits:NewHabit[]})=>Promise<void>;editRoom:(id:string,p:Record<string,unknown>)=>Promise<void>;joinRoom:(b:{code?:string;token?:string})=>Promise<string>;decide:(room:string,user:string,d:'approve'|'reject')=>Promise<void>;leaveRoom:(id:string)=>Promise<void>;deleteArchived:(id:string)=>Promise<void>;renewInvite:(id:string)=>Promise<{code:string;token:string}>;removeMember:(id:string,user:string)=>Promise<void>;transferAdmin:(id:string,user:string)=>Promise<void>;changePassword:(current:string,next:string)=>Promise<void>;deleteAccount:()=>Promise<void>;deleteRoom:(id:string)=>Promise<void>
   addHabit:(room:string,h:NewHabit)=>Promise<void>;editHabit:(id:string,p:Record<string,unknown>)=>Promise<void>}
@@ -39,21 +39,25 @@ export const StoreProvider=({children}:{children:ReactNode})=>{
     const url=n.type==='follow_request'?`/follow-requests/${p.user_id}/${d}`:n.type==='room_invite'?`/rooms/${p.room_id}/invite-response`:`/rooms/${p.room_id}/members/${p.user_id}/${d}`
     await api('POST',url,n.type==='room_invite'?{decision:d}:undefined).catch(()=>{});await Promise.all([loadNotifs(),refresh()])}
   const profile:Profile={name:me?.display_name??'',username:me?.username??'',bio:me?.bio??'',color:me?.avatar_color??'#B52B70',visibility:me?.is_public===0?'private':'public',counted}
+  const [saved,setSaved]=useState(false),run=useRef<(()=>Promise<void>)|null>(null)
   const setProfile=(p:Partial<Profile>)=>{
     if(p.counted){for(const [id,v] of Object.entries(p.counted))if(counted[id]!==v)api('PATCH',`/rooms/${id}/me`,{count_on_profile:v}).catch(()=>{});setCounted(p.counted)}
     if(!me)return
     const m:User={...me,...(p.name!==undefined?{display_name:p.name}:{}),...(p.username!==undefined?{username:p.username}:{}),...(p.bio!==undefined?{bio:p.bio}:{}),...(p.color?{avatar_color:p.color}:{}),...(p.visibility?{is_public:p.visibility==='public'?1:0}:{})}
     if(p.username!==undefined)setPerr('')
-    setMe(m);clearTimeout(timer.current) // saved shortly after the last change
-    timer.current=window.setTimeout(async()=>{
+    setMe(m);setSaved(false);clearTimeout(timer.current) // saved shortly after the last change
+    run.current=async()=>{
       const send=(name?:string)=>api('PATCH','/me',{display_name:m.display_name,...(name?{username:name}:{}),bio:m.bio,avatar_color:m.avatar_color,is_public:m.is_public})
-      try{await send(/^[a-zA-Z0-9._]{1,20}$/.test(m.username)?m.username:undefined);if(m.username)okName.current=m.username}
+      try{await send(/^[a-zA-Z0-9._]{1,20}$/.test(m.username)?m.username:undefined);if(m.username)okName.current=m.username;setSaved(true)}
       catch(x){if((x as {code?:string}).code!=='username_taken')return // offline etc.: nothing to show
         setPerr('username_taken');setMe(c=>c&&c.username===m.username?{...c,username:okName.current}:c) // taken: back to the name that works, the rest still saves
-        await send().catch(()=>{})}},600)}
+        await send().catch(()=>{})}}
+    timer.current=window.setTimeout(()=>{const f=run.current;run.current=null;f?.()},600)}
+  /** Save button: send the pending change now */
+  const flushProfile=async()=>{clearTimeout(timer.current);const f=run.current;run.current=null;if(f)await f();else setSaved(true)}
   const toggle=(k:string)=>{const [,hid,p]=k.split(':');if(p!=='0')return // only my own boxes
     setTicks(t=>({...t,[k]:!t[k]}));api('POST',`/habits/${hid}/checkin`,{date:TODAY_ISO}).catch(()=>setTicks(t=>({...t,[k]:!t[k]})))}
-  return <Ctx.Provider value={{ready,perr,social,refreshSocial,me,hist,notifs,readNotifs,tickDay,answerNotif,profile,setProfile,rooms,ticks,toggle,
+  return <Ctx.Provider value={{ready,perr,saved,flushProfile,social,refreshSocial,me,hist,notifs,readNotifs,tickDay,answerNotif,profile,setProfile,rooms,ticks,toggle,
     login:async(username,password)=>{await api('POST','/login',{username,password});await enter()},
     signup:async(username,email,password)=>{await api('POST','/signup',{username,email,password});await enter()},
     logout:async()=>{await api('POST','/logout').catch(()=>{});setMe(null);setRooms([]);setTicks({});setSocial({followers:0,following:0,requests:[]});location.hash='login'},

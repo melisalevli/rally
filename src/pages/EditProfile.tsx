@@ -10,7 +10,7 @@ import {summary} from '../stats'
 import {checkinsCsv,download,profileCsv} from '../exportCsv'
 /** Same layout as the prototype: Account, Friends, Blocked users on the left; Privacy, Archived rooms, Data and security on the right. Changes apply immediately. */
 export function EditProfile(){
-  const {t,lang,cats}=useApp(),{perr,profile:p,setProfile,rooms,hist,ticks,me,deleteArchived,changePassword,deleteAccount}=useStore(),[sure,setSure]=useState(''),[pw,setPw]=useState<{c:string;n:string;r:string}|null>(null),[pwMsg,setPwMsg]=useState(''),[pwBad,setPwBad]=useState(false),[delSure,setDelSure]=useState(false),[friends,setFriends]=useState<UserLite[]>([]),[blocked,setBlocked]=useState<UserLite[]|null>(null)
+  const {t,lang,cats}=useApp(),{perr,saved,flushProfile,profile:p,setProfile,rooms,hist,ticks,me,deleteArchived,changePassword,deleteAccount}=useStore(),[sure,setSure]=useState(''),[pw,setPw]=useState<{c:string;n:string;r:string}|null>(null),[pwMsg,setPwMsg]=useState(''),[pwBad,setPwBad]=useState(false),[delSure,setDelSure]=useState(false),[friends,setFriends]=useState<UserLite[]>([]),[blocked,setBlocked]=useState<UserLite[]|null>(null)
   useEffect(()=>{api<UserLite[]>('GET','/friends').then(setFriends).catch(()=>{})},[])
   const showBlocked=()=>api<UserLite[]>('GET','/blocks').then(setBlocked).catch(()=>setBlocked([]))
   const unblock=async(u:UserLite)=>{await api('POST',`/users/${u.username}/unblock`).catch(()=>{});setBlocked(a=>a&&a.filter(x=>x.username!==u.username))}
@@ -28,7 +28,8 @@ export function EditProfile(){
           <div style={{textAlign:'right'}}><label className="lb" htmlFor="pc">{t('ucol')}</label><input id="pc" type="color" value={p.color} aria-label={t('ucol')} style={{width:72,height:44,border:0,background:'none',padding:0}} onChange={e=>setProfile({color:e.target.value})}/></div></div>
         <div><label className="lb" htmlFor="pn">{t('dn')}</label><input id="pn" className="in fi" maxLength={40} value={p.name} onChange={e=>setProfile({name:e.target.value})}/></div>
         <div><label className="lb" htmlFor="pu">{t('un')}</label><input id="pu" className="in fi" maxLength={20} autoComplete="off" autoCapitalize="off" spellCheck={false} value={p.username} onChange={e=>setProfile({username:e.target.value.replace(/[^a-zA-Z0-9._]/g,'')})}/>{perr?<p className="err" role="alert" style={{marginTop:6}}>{t('err_'+perr)}</p>:<p className="hint">{t('unh')}</p>}</div>
-        <div><label className="lb" htmlFor="pb">{t('bio')}</label><textarea id="pb" className="in fi" maxLength={150} value={p.bio} onChange={e=>setProfile({bio:e.target.value})}/></div></section>
+        <div><label className="lb" htmlFor="pb">{t('bio')}</label><textarea id="pb" className="in fi" maxLength={150} value={p.bio} onChange={e=>setProfile({bio:e.target.value})}/></div>
+        <div className="acts"><button type="button" className="pill pr" onClick={flushProfile}>{t('save')}</button>{saved&&!perr&&<span className="hint" role="status">✓ {t('saved')}</span>}</div></section>
       <section className="card stack"><h2>{t('frnd')}</h2>{friends.length?<div className="sl">{friends.map(u=><UserRow key={u.username} u={u}/>)}</div>:<p className="hint">{t('frnd0')}</p>}</section>
       <section className="card"><div className="rt" style={{marginBottom:0}}><h2>{t('blk')}</h2><button type="button" className="pill" onClick={showBlocked}>{t('see')}</button></div></section></div>
     <div className="pcol">
