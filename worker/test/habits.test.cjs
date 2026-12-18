@@ -10,6 +10,37 @@ const YEST=new Date(Date.parse(TODAY)-864e5).toISOString().slice(0,10),n=(c,id)=
   const room=(await ann.post('/api/rooms',{today:TODAY,name:'Run',mode:'mutual',habits:[{title:'Stretch',days:127},{title:'Call mum',once:true,days:3}]})).j
   const [daily,once]=[room.habits.find(h=>h.title==='Stretch'),room.habits.find(h=>h.title==='Call mum')]
   assert.equal(once.once,true);assert.equal(once.days,127);assert.equal(daily.once,false);assert.deepEqual(once.done,{});assert.deepEqual(room.archived_habits,[])
+  // "X a week" / "Y a month"
+  const addH=b=>ann.post(`/api/rooms/${room.id}/habits`,{today:TODAY,...b})
+  assert.equal((await addH({title:'P1',per:'week'})).j.error,'invalid_habit')                       // a number is required
+  assert.equal((await addH({title:'P2',per:'week',target:8})).j.error,'invalid_habit')             // at most 7 a week
+  assert.equal((await addH({title:'P3',per:'month',target:32})).j.error,'invalid_habit')           // at most 31 a month
+  assert.equal((await addH({title:'P4',per:'week',target:0})).j.error,'invalid_habit')
+  assert.equal((await addH({title:'P5',per:'week',target:2.5})).j.error,'invalid_habit')
+  assert.equal((await addH({title:'P6',per:'week',target:2,once:true})).j.error,'invalid_habit')   // not together with once
+  assert.equal((await addH({title:'P7',per:'year',target:2})).j.error,'invalid_habit')
+  assert.equal((await addH({title:'P8',target:2})).j.error,'invalid_habit')                        // a number without a period
+  const wk=(await addH({title:'Gym',per:'week',target:1,days:3})).j.id
+  const wk2=(await addH({title:'Gym2',per:'week',target:2})).j.id
+  const rv=await n(ann,room.id),gv=rv.habits.find(h=>h.id===wk)
+  assert.equal(gv.per,'week');assert.equal(gv.target,1);assert.equal(gv.days,127);assert.equal(gv.once,false)
+  const dow=d=>(new Date(d+'T00:00:00Z').getUTCDay()+6)%7,mon=d=>new Date(Date.parse(d)-dow(d)*864e5).toISOString().slice(0,10)
+  const sameWeek=mon(TODAY)===mon(YEST)
+  await env.DB.prepare('UPDATE habits SET valid_from=? WHERE id IN (?,?)').bind(YEST,wk,wk2).run()
+  await env.DB.prepare('UPDATE room_members SET joined_at=? WHERE room_id=? AND user_id=?').bind(YEST,room.id,(await ann.get('/api/me')).j.id).run() // so yesterday is inside my window
+  assert.equal((await ann.post(`/api/habits/${wk}/checkin`,{today:TODAY,date:TODAY})).j.done,true)
+  assert.deepEqual((await n(ann,room.id)).habits.find(h=>h.id===wk).pticks[(await ann.get('/api/me')).j.id],[TODAY])
+  const second=await ann.post(`/api/habits/${wk}/checkin`,{today:TODAY,date:YEST})                  // target 1: a second tick in the same week is refused, in another week it is fine
+  assert.equal(second.s,sameWeek?409:200);if(sameWeek)assert.equal(second.j.error,'already_done')
+  assert.equal((await ann.post(`/api/habits/${wk}/checkin`,{today:TODAY,date:TODAY})).j.done,false)  // unticking works
+  assert.equal((await ann.post(`/api/habits/${wk2}/checkin`,{today:TODAY,date:TODAY})).j.done,true)  // target 2: the first tick is fine,
+  const t2=await ann.post(`/api/habits/${wk2}/checkin`,{today:TODAY,date:YEST});assert.equal(t2.j.done,true) // the second (another day) too: it completes the week, or starts a new one
+  // editing keeps the ticks (same kind of habit: changed in place); going back to a normal habit starts a new version
+  assert.equal((await ann.patch('/api/habits/'+wk2,{today:TODAY,per:'week',target:3})).j.id,wk2)
+  assert.equal((await ann.patch('/api/habits/'+wk2,{today:TODAY,per:null,target:null,days:127})).j.id===wk2,false)
+  // categories 0..11 are valid (11 = Mindfulness), 12 is not
+  assert.equal((await ann.post(`/api/rooms/${room.id}/habits`,{today:TODAY,title:'Breathe',category:11})).s,201)
+  assert.equal((await ann.post(`/api/rooms/${room.id}/habits`,{today:TODAY,title:'Nope',category:12})).j.error,'invalid_habit')
   const token=(await ann.get(`/api/rooms/${room.id}/invite`)).j.token;assert.equal((await bob.post('/api/join',{token})).j.status,'active')
   await env.DB.prepare('UPDATE habits SET valid_from=? WHERE id=?').bind(YEST,once.id).run()   // made yesterday, so yesterday can be ticked
   await env.DB.prepare('UPDATE room_members SET joined_at=? WHERE room_id=?').bind(YEST,room.id).run()

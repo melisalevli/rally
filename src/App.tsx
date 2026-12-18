@@ -1,5 +1,5 @@
 import {useEffect} from 'react'
-import {AppProvider,useApp,useHash} from './ctx'
+import {AppProvider,home,useApp,useHash} from './ctx'
 import {StoreProvider,useStore} from './store'
 import {Header} from './components/Header'
 import {AuthPage} from './pages/AuthPage'
@@ -19,14 +19,14 @@ function Shell(){
   const rst=page.match(/^reset\/([0-9a-f]{64})$/),pwp=page==='forgot'||!!rst // forgotten password
   const auth=!me||page==='login'||page==='signup'||pwp // not signed in: only Sign up / Log in / password reset
   const nav=rm||rs||jn||page==='new'?'rooms':page.startsWith('profile')||us?'profile':page,split=auth||page==='today',compact=split||page==='new'||!!rs||!!jn||!!us||page.startsWith('profile')
-  useEffect(()=>{if(!ready)return;if(!me&&page!=='login'&&page!=='signup'&&!pwp)location.hash='login';else if(me&&(page==='login'||page==='signup'))location.hash='rooms'},[ready,me,page,pwp])
+  useEffect(()=>{if(!ready)return;if(!me&&page!=='login'&&page!=='signup'&&!pwp)location.hash='login';else if(me&&(page==='login'||page==='signup'))location.hash=home()},[ready,me,page,pwp])
   useEffect(()=>{document.body.classList.toggle('au',split)},[split])
   useEffect(()=>{document.documentElement.style.setProperty('--me',profile.color)},[profile.color]) // my tick / avatar colour
   if(!ready)return null
   const body=pwp?<ResetPage key={page} token={rst?.[1]}/>:auth?<AuthPage mode={page==='signup'?'su':'li'}/>:page==='rooms'?<RoomsPage/>:page==='today'?<TodayPage/>:page==='profile'?<ProfilePage/>:page==='profile/edit'?<EditProfile/>:rm?<RoomPage id={id}/>:rs?<RoomSettings id={id}/>:page==='new'?<NewRoom/>:jn?<JoinPage token={jn[1]}/>:us?<UserPage username={us[1]}/>:<p className="mut">{t('nf')}</p>
   return <>
     <header className={'hero'+(compact?' cmp':'')+(page==='profile'||us?' pf':'')}><div className="orb" aria-hidden="true"/>
-      <div className="wrap"><Header page={nav} bare={auth}/>{!compact&&<><h1>{rm&&room?room.name:t(nav+'_t')}</h1><p className="sub">{t(rm?'room_s':nav+'_s')}</p></>}</div></header>
+      <div className="wrap"><Header page={nav} bare={auth} back={auth||page==='today'?undefined:'today'}/>{!compact&&<><h1>{rm&&room?room.name:t(nav+'_t')}</h1><p className="sub">{t(rm?'room_s':nav+'_s')}</p></>}</div></header>
     <main><div className="wrap" id="v">{body}</div></main><footer>{t('ft')}</footer></>
 }
 export default function App(){return <AppProvider><StoreProvider><Shell/></StoreProvider></AppProvider>}

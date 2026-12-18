@@ -6,7 +6,7 @@ import {TODAY_ISO,api,toRoom} from './api'
 import type {ApiRoom,Social,User} from './api'
 import type {HHab,Hist} from './stats'
 type Ticks=Record<string,boolean>
-export interface Notif{id:string;type:string;payload:{room_id?:string;room_name?:string;user_id:string;username:string;display_name:string};read_at:number|null;created_at:number}
+export interface Notif{id:string;type:string;payload:{room_id?:string;room_name?:string;user_id:string;username:string;display_name:string;avatar_color?:string};read_at:number|null;created_at:number}
 type NewHabit={title:string;category:number|null;days:number}
 interface S{ready:boolean;perr:string;saved:boolean;flushProfile:()=>Promise<void>;social:Social;refreshSocial:()=>Promise<void>;me:User|null;hist:Hist;notifs:Notif[];readNotifs:()=>void;tickDay:(habit:string,date:string)=>Promise<boolean>;answerNotif:(n:Notif,d:'approve'|'reject')=>Promise<void>;profile:Profile;setProfile:(p:Partial<Profile>)=>void;rooms:Room[];ticks:Ticks;toggle:(k:string)=>void
   login:(u:string,p:string)=>Promise<void>;signup:(u:string,e:string,p:string)=>Promise<void>;logout:()=>Promise<void>
@@ -32,7 +32,11 @@ export const StoreProvider=({children}:{children:ReactNode})=>{
   useEffect(()=>{if(!me){setNotifs([]);return}loadNotifs();const i=setInterval(loadNotifs,20000);addEventListener('focus',loadNotifs);return()=>{clearInterval(i);removeEventListener('focus',loadNotifs)}},[me?.id,loadNotifs])
   /** tick or untick MY box on a past day (only today or yesterday are accepted by the server); false = failed and reverted */
   /** a "once" habit: remember the day I ticked it (or forget it) so it leaves the list the next day without a reload */
-  const markOnce=(hid:string,date:string,on:boolean)=>{if(me)setRooms(rs=>rs.map(r=>({...r,habits:r.habits.map(h=>h.id!==hid||!h.once?h:{...h,done:on?{...h.done,[me.id]:date}:Object.fromEntries(Object.entries(h.done??{}).filter(([u])=>u!==me.id))})})))}
+  const markOnce=(hid:string,date:string,on:boolean)=>{if(me)setRooms(rs=>rs.map(r=>({...r,habits:r.habits.map(h=>{
+    if(h.id!==hid)return h
+    if(h.once)return {...h,done:on?{...h.done,[me.id]:date}:Object.fromEntries(Object.entries(h.done??{}).filter(([u])=>u!==me.id))}
+    if(h.per){const cur=h.pticks?.[me.id]??[];return {...h,pticks:{...h.pticks,[me.id]:on?[...new Set([...cur,date])].sort():cur.filter(x=>x!==date)}}} // my ticks of the week / month goal
+    return h})})))}
   const tickDay=async(hid:string,date:string)=>{const k=hid+':'+date,flip=()=>setHist(h=>{const d=new Set(h.done);if(!d.delete(k))d.add(k);return {...h,done:d}})
     const was=hist.done.has(k);flip();try{await api('POST',`/habits/${hid}/checkin`,{date});markOnce(hid,date,!was);return true}catch{flip();return false}}
   const readNotifs=()=>{if(!notifs.some(n=>!n.read_at))return;setNotifs(a=>a.map(n=>({...n,read_at:n.read_at||Date.now()})));api('POST','/notifications/read').catch(()=>{})}

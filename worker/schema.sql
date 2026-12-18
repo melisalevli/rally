@@ -23,8 +23,9 @@ CREATE TABLE invites(
 -- (same origin_id, valid_from = that day), so old days keep their old name and schedule. Archiving only sets archived_at.
 CREATE TABLE habits(
   id TEXT PRIMARY KEY, room_id TEXT NOT NULL REFERENCES rooms(id), origin_id TEXT NOT NULL, title TEXT NOT NULL,
-  category INTEGER CHECK(category IS NULL OR category BETWEEN 0 AND 6), days INTEGER NOT NULL DEFAULT 127 CHECK(days BETWEEN 1 AND 127),
+  category INTEGER CHECK(category IS NULL OR category BETWEEN 0 AND 11), days INTEGER NOT NULL DEFAULT 127 CHECK(days BETWEEN 1 AND 127),
   once INTEGER NOT NULL DEFAULT 0, -- 1 = no weekdays (days stays 127): on the list until the member ticks it, then it counts once, on that day
+  per TEXT CHECK(per IS NULL OR per IN ('week','month')), target INTEGER CHECK(target IS NULL OR target BETWEEN 1 AND 31), -- "X a week" / "Y a month": a goal per calendar week (Mon-Sun) or month, completed by `target` ticks on different days; once=0, days=127
   assigned_to TEXT, -- managed rooms: JSON array of user ids (sorted) who get a tick box; NULL = every non-admin member (also the future ones). Versioned like title and days.
   valid_from TEXT NOT NULL, archived_at TEXT);
 CREATE TABLE checkins(

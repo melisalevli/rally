@@ -13,7 +13,8 @@ dys:'Günler',evd:'Her gün',wkd:'Hafta içi',wke:'Hafta sonu',dayw:'gün',ft:'A
 export const DAYS:Record<Lang,string[]>={en:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],tr:['Pzt','Sal','Çar','Per','Cum','Cmt','Paz']}
 Object.assign(dict.en,{rooms_t:'Your rooms',today_t:'Today',profile_t:'Profile',room_s:'Tick your own boxes. Everyone else’s are read-only.',you:'You',mutual:'Mutual',managed:'Managed',td:'Today',tdh:'Today’s habits',mine:'Your progress',open:'Open room',start:'Start a room',startd:'Name it, pick a mode and invite a friend.',newroom:'New room',hist:'history',none:'None',some:'Some',done:'All done',ro:'read-only',roomset:'Room settings',rest:'No habits scheduled today.',nf:'Room not found.'})
 Object.assign(dict.tr,{rooms_t:'Odaların',today_t:'Bugün',profile_t:'Profil',room_s:'Kendi kutularını işaretle. Diğerlerinin kutuları salt okunur.',you:'Sen',mutual:'Karşılıklı',managed:'Yönetilen',td:'Bugün',tdh:'Bugünün alışkanlıkları',mine:'İlerlemen',open:'Odayı aç',start:'Oda oluştur',startd:'Bir ad ver, modu seç ve bir arkadaşını davet et.',newroom:'Yeni oda',hist:'geçmişi',none:'Hiç',some:'Biraz',done:'Hepsi tamam',ro:'salt okunur',roomset:'Oda ayarları',rest:'Bugün için planlanmış alışkanlık yok.',nf:'Oda bulunamadı.'})
-export const CATS:Record<Lang,string[]>={en:['Work','Health','Art','Friends','School','Self-help','Other'],tr:['İş','Sağlık','Sanat','Arkadaşlar','Okul','Kişisel gelişim','Diğer']}
+export const CATS:Record<Lang,string[]>={en:['Career','Health','Art','Friends','School','Personal development','Other','Sports','Supplements','Entertainment','Home','Mindfulness'],tr:['Kariyer','Sağlık','Sanat','Arkadaşlar','Okul','Kişisel gelişim','Diğer','Spor','Takviyeler','Eğlence','Ev','Farkındalık']}
+export const CAT_ORDER=[0,1,2,3,4,5,7,8,9,10,11,6]
 Object.assign(dict.en,{step:'Step',stp0:'Basics',stp1:'Mode',stp2:'Habits',back:'Back',next:'Next',skip:'Skip for now',create:'Create room',rn:'Room name',rnp:'e.g. Morning Run',ri:'Room icon',tzd:'“Today” and “yesterday” follow your device’s time zone.',mut_d:'Everyone adds habits and ticks their own boxes.',man_d:'One admin sets the habits. Others only tick.',adq:'Who will be admin?',me:'Me',fr:'My friend',lock:'The mode cannot be changed once the room exists.',hfp:'e.g. 30 min walk',addh:'Add habit',cat_l:'Category',gen:'General',save:'Save changes',hab:'Habits',arch:'Archive',archd:'Archived, history kept',onlyadm:'Only the admin can change this.',mem:'Members',adm:'Admin',memb:'Member',dz:'Danger zone',leave:'Leave room',del:'Delete room',sure:'Are you sure? This cannot be undone.',yes:'Yes, continue',no:'Cancel'})
 Object.assign(dict.tr,{step:'Adım',stp0:'Temel',stp1:'Mod',stp2:'Alışkanlıklar',back:'Geri',next:'İleri',skip:'Şimdilik atla',create:'Odayı oluştur',rn:'Oda adı',rnp:'ör. Sabah Koşusu',ri:'Oda ikonu',tzd:'“Bugün” ve “dün” cihazının saat dilimine göre hesaplanır.',mut_d:'Herkes alışkanlık ekler, kendi kutularını işaretler.',man_d:'Alışkanlıkları tek bir yönetici belirler. Diğerleri sadece işaretler.',adq:'Yönetici kim olacak?',me:'Ben',fr:'Arkadaşım',lock:'Oda kurulduktan sonra mod değiştirilemez.',hfp:'ör. 30 dk yürüyüş',addh:'Alışkanlık ekle',cat_l:'Kategori',gen:'Genel',save:'Değişiklikleri kaydet',hab:'Alışkanlıklar',arch:'Arşivle',archd:'Arşivlendi, geçmiş korunur',onlyadm:'Bunu sadece yönetici değiştirebilir.',mem:'Üyeler',adm:'Yönetici',memb:'Üye',dz:'Tehlikeli alan',leave:'Odadan ayrıl',del:'Odayı sil',sure:'Emin misin? Bu geri alınamaz.',yes:'Evet, devam et',no:'Vazgeç'})
 Object.assign(dict.en,{all:'Everyone',hm:'Heatmap',tb:'Table',date:'Date',locked:'Only today and yesterday can be changed.',month:'Month',year:'Year'})
@@ -38,8 +39,8 @@ Object.assign(dict.en,{p_rooms:'Your rooms',p_nr:'No rooms are counted on your p
 Object.assign(dict.tr,{p_rooms:'Odaların',p_nr:'Profilinde sayılan oda yok.',p_prev:'Önceki oda',p_next:'Sonraki oda',and:'ve',adm2:'Yönetici'})
 Object.assign(dict.en,{no_today:'No habits for today.'})
 Object.assign(dict.tr,{no_today:'Bugün için alışkanlık yok.'})
-Object.assign(dict.en,{today_s:'Things to do today.',td_done:'done today'})
-Object.assign(dict.tr,{today_s:'Bugün yapılacaklar.',td_done:'bugün tamamlandı'})
+Object.assign(dict.en,{today_s:'Things to do.',td_done:'done today'})
+Object.assign(dict.tr,{today_s:'Yapılacaklar.',td_done:'bugün tamamlandı'})
 Object.assign(dict.en,{exp:'Export',delx:'Delete'})
 Object.assign(dict.tr,{exp:'Dışa aktar',delx:'Sil'})
 Object.assign(dict.en,{pw_cur:'Current password',pw_new:'New password',pw_new2:'Repeat new password',pw_ok:'Password changed. Your other devices were signed out.',pw_mis:'The new passwords do not match.',err_wrong_password:'Your current password is wrong.'})
@@ -85,4 +86,8 @@ Object.assign(dict.en,{saved:'Saved'});Object.assign(dict.tr,{saved:'Kaydedildi'
 Object.assign(dict.en,{menu:'Menu'});Object.assign(dict.tr,{menu:'Menü'})
 Object.assign(dict.en,{once:'Once',arch_h:'Archived habits',arch_none:'No archived habits.',unarch:'Unarchive',delh:'Delete this habit and all its history? This cannot be undone.',err_already_done:'You already ticked this one.'})
 Object.assign(dict.tr,{once:'Bir kez',arch_h:'Arşivlenen alışkanlıklar',arch_none:'Arşivlenmiş alışkanlık yok.',unarch:'Arşivden çıkar',delh:'Bu alışkanlık ve tüm geçmişi silinsin mi? Bu geri alınamaz.',err_already_done:'Bunu zaten işaretledin.'})
+Object.assign(dict.en,{drag:'Drag to reorder'})
+Object.assign(dict.tr,{drag:'Sürükleyerek sırala'})
+Object.assign(dict.en,{perw:'{n} x week',perm:'{n} x month',need_n:'Enter a whole number from 1 to {max}.'})
+Object.assign(dict.tr,{perw:'Haftada {n}',perm:'Ayda {n}',need_n:'1 ile {max} arasında bir sayı gir.'})
 

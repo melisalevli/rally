@@ -1,12 +1,12 @@
 import {useState} from 'react'
 import type {FormEvent} from 'react'
-import {useApp} from '../ctx'
+import {home,useApp} from '../ctx'
 import {useStore} from '../store'
 /** Sign up / Log in: berry panel on the left, form on the right (stacked on phones). The header stays as on every page. */
 export function AuthPage({mode}:{mode:'su'|'li'}){
   const {t}=useApp(),{login,signup}=useStore(),su=mode==='su',[u,setU]=useState(''),[e,setE]=useState(''),[p,setP]=useState(''),[err,setErr]=useState(''),[busy,setBusy]=useState(false)
   const submit=async(ev:FormEvent)=>{ev.preventDefault();setErr('');setBusy(true)
-    try{await(su?signup(u,e,p):login(u,p));location.hash='rooms'}
+    try{await(su?signup(u,e,p):login(u,p));location.hash=home()}
     catch(x){const c=(x as {code?:string}).code;setErr(t('err_'+c)!=='err_'+c?t('err_'+c):t('err_error'))}
     finally{setBusy(false)}}
   return <div className="auth">

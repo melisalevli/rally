@@ -28,7 +28,7 @@ You create a room, add habits and invite people. Everyone ticks their own boxes 
 ### How to use it
 
 1. **Sign up.** Pick a username, email and password.
-2. **Start a room.** Give it a name (required), choose a mode and add your habits, each on the days you want, or as a one-off "Once" habit that stays on the list until you tick it.
+2. **Start a room.** Give it a name (required), choose a mode and add your habits, each on the days you want, as a one-off "Once" habit that stays on the list until you tick it, or as a goal of "X a week" or "Y a month" (calendar weeks and months). A goal is done after that many ticks, then it waits for the next week or month; if the period ends first it counts as missed.
 3. **Invite friends.** An invite link joins straight away. An invite code needs a member’s approval.
 4. **Tick your boxes.** You can tick today and yesterday.
 5. **Look back.** Browse room history (heatmap or table) and your own stats, and export your data as CSV with one row per day and one column per habit. Archive habits and bring them back, or delete them for good.

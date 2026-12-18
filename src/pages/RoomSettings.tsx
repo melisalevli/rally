@@ -3,15 +3,16 @@ import type {MouseEvent,ReactNode} from 'react'
 import {useApp} from '../ctx'
 import {useStore} from '../store'
 import {api,daysToMask} from '../api'
+import {perOk} from '../data'
 import type {Habit} from '../data'
-import {Orb,Tgl,X,col,useNames} from '../components/bits'
+import {Orb,Tgl,X,col,useInit,useNames} from '../components/bits'
 import {HabitRow} from '../components/HabitRow'
 import {Trash} from '../components/Trash'
 import type {Person} from '../components/PeopleSelect'
 import {blank} from './NewRoom'
 const Lock=({on,flash,children}:{on:boolean;flash:()=>void;children:ReactNode})=>
   <div onClickCapture={(e:MouseEvent)=>{if(on){e.stopPropagation();e.preventDefault();flash()}}}>{children}</div>
-const payload=(h:Habit)=>({title:h.name.trim(),category:h.cat<0?null:h.cat,days:h.once?127:daysToMask(h.days),once:!!h.once,assigned_to:h.assign&&h.assign.length?h.assign:null})
+const payload=(h:Habit)=>({title:h.name.trim(),category:h.cat<0?null:h.cat,days:h.once||h.per?127:daysToMask(h.days),once:!!h.once,per:h.per??null,target:h.per?+h.n!:null,assigned_to:h.assign&&h.assign.length?h.assign:null})
 const unassigned=(h:Habit)=>!!h.assign&&h.assign.length===0 // an "Assign task" row where nobody is picked yet: not saved until someone is
 /** A habit row keeps its own draft while typing and saves when you leave the box or change a dropdown. */
 function Row({h,onCommit,after,people}:{h:Habit;onCommit:(h:Habit)=>void;after:ReactNode;people?:Person[]}){
@@ -21,7 +22,7 @@ function Row({h,onCommit,after,people}:{h:Habit;onCommit:(h:Habit)=>void;after:R
 /** Same layout as the prototype: two independent columns (left: General, My settings, Danger zone; right: Members, Invite code, Habits).
  *  On a phone they stack in this order: General, Members, Invite code, Habits, My settings, Danger zone. */
 export function RoomSettings({id}:{id:string}){
-  const {t}=useApp(),{rooms,profile,setProfile,editRoom,addHabit,editHabit,decide,leaveRoom,deleteRoom,renewInvite,removeMember,transferAdmin,unarchiveHabit,deleteHabit}=useStore(),r=rooms.find(x=>x.id===id),names=useNames(r)
+  const {t}=useApp(),{rooms,profile,setProfile,editRoom,addHabit,editHabit,decide,leaveRoom,deleteRoom,renewInvite,removeMember,transferAdmin,unarchiveHabit,deleteHabit}=useStore(),r=rooms.find(x=>x.id===id),names=useNames(r),ini=useInit(r)
   const [name,setName]=useState(r?.name??''),[icon,setIcon]=useState(r?.icon??0),[c1,setC1]=useState(r?.iconColors?.[0]??profile.color),[c2,setC2]=useState(r?.iconColors?.[1]??'#78A98A')
   const [drafts,setDrafts]=useState<Habit[]>([]),[dz,setDz]=useState(''),[toast,setToast]=useState(''),[xf,setXf]=useState(''),tm=useRef(0)
   const [inv,setInv]=useState<{code:string;token:string}|null>(null),[copied,setCopied]=useState('')
@@ -33,8 +34,8 @@ export function RoomSettings({id}:{id:string}){
   // managed rooms with several non-admin members: each habit can be for everyone (default) or only for some of them
   const people:Person[]=r.memberIds.map((id,p)=>({id,name:names[p]})).filter((_,p)=>!r.isAdmin[p]),assignable=r.mode==='managed'&&people.length>1
   const copy=(k:string,v:string)=>{navigator.clipboard?.writeText(v);setCopied(k);setTimeout(()=>setCopied(''),1500)}
-  const commitOld=(orig:Habit)=>(h:Habit)=>{if(h.name.trim()&&!unassigned(h)&&JSON.stringify(payload(h))!==JSON.stringify(payload(orig)))editHabit(orig.id,payload(h))}
-  const commitNew=async(h:Habit)=>{if(!h.name.trim()||unassigned(h))return;setDrafts(d=>d.filter(x=>x.id!==h.id));await addHabit(r.id,payload(h))}
+  const commitOld=(orig:Habit)=>(h:Habit)=>{if(h.name.trim()&&!unassigned(h)&&perOk(h)&&JSON.stringify(payload(h))!==JSON.stringify(payload(orig)))editHabit(orig.id,payload(h))}
+  const commitNew=async(h:Habit)=>{if(!h.name.trim()||unassigned(h)||!perOk(h))return;setDrafts(d=>d.filter(x=>x.id!==h.id));await addHabit(r.id,payload(h))}
   const danger=(k:string,l:string,fn:()=>Promise<void>)=>dz===k?<div className="row"><span>{t('sure')}</span><span className="acts"><button type="button" className="pill dg" onClick={async()=>{try{await fn();location.hash='rooms'}catch(e){setDz('');flash(errMsg(e))}}}>{t('yes')}</button><button type="button" className="pill" onClick={()=>setDz('')}>{t('no')}</button></span></div>
     :<button type="button" className="pill dg" onClick={()=>setDz(k)}>{l}</button>
   return <div className="form wide"><div><h2 className="ft">{t('roomset')}</h2><p className="hint">{r.name} · {t(r.mode)}</p></div>
@@ -50,7 +51,7 @@ export function RoomSettings({id}:{id:string}){
         <Tgl on={profile.counted[r.id]!==false} label={t('cnt')} onChange={v=>setProfile({counted:{...profile.counted,[r.id]:v}})}/></div></section>
       <section className="card stack o6"><h2>{t('dz')}</h2><div className="dzw">{danger('leave',t('leave'),()=>leaveRoom(r.id))}{!locked&&danger('del',t('del'),()=>deleteRoom(r.id))}</div></section></div>
     <div className="rcol">
-      <section className="card stack o2"><h2>{t('mem')}</h2>{names.map((n,p)=><Fragment key={p}><div className="row"><span className="who"><span className="av" style={col(r,p)}>{n[0]}</span>{n}</span><span className="acts"><span className="tag">{t(r.isAdmin[p]?'adm':'memb')}</span>
+      <section className="card stack o2"><h2>{t('mem')}</h2>{names.map((n,p)=><Fragment key={p}><div className="row"><span className="who"><span className="av" style={col(r,p)}>{ini[p]}</span>{n}</span><span className="acts"><span className="tag">{t(r.isAdmin[p]?'adm':'memb')}</span>
           {p>0&&canXfer&&!r.isAdmin[p]&&<button type="button" className="tag" onClick={()=>setXf(xf===r.memberIds[p]?'':r.memberIds[p])}>{t('xfer')}</button>}
           {p>0&&!locked&&!r.isAdmin[p]&&<button type="button" className="tag dg" onClick={()=>removeMember(r.id,r.memberIds[p])}>{t('rem')}</button>}</span></div>
         {xf===r.memberIds[p]&&<div className="row"><span>{t('sure')}</span><span className="acts"><button type="button" className="pill sm pr" onClick={async()=>{setXf('');try{await transferAdmin(r.id,r.memberIds[p])}catch(e){flash(errMsg(e))}}}>{t('yes')}</button><button type="button" className="pill sm" onClick={()=>setXf('')}>{t('no')}</button></span></div>}</Fragment>)}

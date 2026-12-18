@@ -11,11 +11,11 @@ export async function api<T=unknown>(method:'GET'|'POST'|'PATCH',path:string,bod
   return j as T
 }
 export interface User{id:string;username:string;display_name:string;avatar_color:string;is_public:number;email?:string;created_at?:number}
-export interface ApiHabit{id:string;title:string;category:number|null;days:number;once:boolean;done:Record<string,string>;assigned_to:string[]|null}
+export interface ApiHabit{id:string;title:string;category:number|null;days:number;once:boolean;done:Record<string,string>;per?:'week'|'month'|null;target?:number|null;pticks?:Record<string,string[]>;assigned_to:string[]|null}
 export interface ApiRoom{id:string;name:string;icon:number;mode:Mode;created_at:number;admin_transferred:number;members:{user_id:string;role:string;display_name:string;avatar_color:string;track_from:string|null;track_to:string|null}[];habits:ApiHabit[];archived_habits:ApiHabit[];icon_colors:string[]|null;pending:{user_id:string;display_name:string}[]}
 export const maskToDays=(m:number)=>m>=127?null:WK.filter(k=>(m>>k)&1)
 export const daysToMask=(d:number[]|null)=>d&&d.length&&d.length<7?d.reduce((a,k)=>a|(1<<k),0):127
-const hab=(h:ApiHabit)=>({id:h.id,name:h.title,short:h.title,cat:h.category??-1,days:h.once?[]:maskToDays(h.days),once:h.once,done:h.done,assign:h.assigned_to})
+const hab=(h:ApiHabit)=>({id:h.id,name:h.title,short:h.title,cat:h.category??-1,days:h.once?[]:maskToDays(h.days),once:h.once,done:h.done,per:h.per??undefined,n:h.target?String(h.target):'',target:h.target??undefined,pticks:h.pticks,assign:h.assigned_to})
 export function toRoom(a:ApiRoom,me:string):Room{
   const mine=a.members.find(m=>m.user_id===me)!,others=a.members.filter(m=>m.user_id!==me),c=new Date(a.created_at)
   return {id:a.id,name:a.name,icon:a.icon,mode:a.mode,myRole:mine.role==='admin'?'admin':'member',isAdmin:[mine,...others].map(m=>m.role==='admin'),

@@ -58,7 +58,7 @@ async function allow(c:C,key:string,max:number,ms:number){
 const ip=(c:C)=>c.req.header('cf-connecting-ip')||'local'
 const limited=(c:C)=>bad(c,'rate_limited',429)
 const maskOk=(n:unknown)=>Number.isInteger(n)&&(n as number)>=1&&(n as number)<=127
-const catOk=(n:unknown)=>n==null||(Number.isInteger(n)&&(n as number)>=0&&(n as number)<=6)
+const catOk=(n:unknown)=>n==null||(Number.isInteger(n)&&(n as number)>=0&&(n as number)<=11)
 /** A member's tracking window: the days on which habits count for them, [from, to). `from` is track_from or the join day; `to` is the earlier of track_to and left_at (null = open).
 -  A managed-room admin never ticks, so theirs is empty until the role changes hands (see /transfer-admin). SQL fragments for a room_members row aliased m. */
 const WIN_FROM='COALESCE(m.track_from,m.joined_at)',WIN_TO='(CASE WHEN m.track_to IS NULL THEN m.left_at WHEN m.left_at IS NULL THEN m.track_to ELSE MIN(m.track_to,m.left_at) END)'
@@ -70,6 +70,10 @@ const parseAssign=(s:string|null)=>{try{const a=s?JSON.parse(s):null;return Arra
 const habView=(h:any)=>({...h,assigned_to:parseAssign(h.assigned_to)})
 /** An archived habit is the LAST version of its origin (no newer row took over: edits leave a successor behind, unarchiving a normal habit adds one). SQL fragment for a habits row aliased h. */
 const LAST_VERSION='NOT EXISTS (SELECT 1 FROM habits n WHERE n.origin_id=h.origin_id AND n.id!=h.id AND n.valid_from>=h.archived_at)'
+/** "X a week" / "Y a month": per is 'week' or 'month' with a whole target (week 1..7, month 1..31); it excludes "once" and weekdays. No per means no target either. */
+const perOk=(per:unknown,target:unknown,once:unknown)=>per==null?target==null:((per==='week'||per==='month')&&Number.isInteger(target)&&(target as number)>=1&&(target as number)<=(per==='week'?7:31)&&!once)
+/** the calendar week (Monday..Sunday) or month a date belongs to, as [first day, last day] */
+const periodOf=(d:string,per:string):[string,string]=>{if(per==='week'){const s=addDays(d,-wday(d));return [s,addDays(s,6)]}const y=+d.slice(0,4),m=+d.slice(5,7);return [d.slice(0,8)+'01',new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)]}
 const onceOk=(v:unknown)=>v==null||typeof v==='boolean' // "once": the habit has no weekdays, it stays on the list until it is ticked
 /** Validate an assignment from a client. undefined/null = everyone. Otherwise 1+ distinct active non-admin members of a managed room.
 -  Returns what to store (JSON, or null when it names everybody, so later joiners get the task too) or false when invalid. */
@@ -186,7 +190,10 @@ async function roomViews(db:D1Database,ids:string[],viewer:string){
     db.prepare(`SELECT m.room_id,m.user_id,u.display_name FROM room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id IN (${q}) AND m.status='pending'`).bind(...ids).all<any>()])
   const onceIds=hab.results.filter(h=>h.once&&!h.archived_at).map(h=>h.id) // who finished which "once" habit, and on which day (they leave the list the day after)
   const fin=onceIds.length?(await db.prepare(`SELECT habit_id,user_id,MIN(date) AS date FROM checkins WHERE habit_id IN (${onceIds.map(()=>'?').join(',')}) GROUP BY habit_id,user_id`).bind(...onceIds).all<any>()).results:[]
-  const withDone=(h:any)=>({...habView(h),once:!!h.once,done:Object.fromEntries(fin.filter(f=>f.habit_id===h.id&&!hide.has(f.user_id)).map(f=>[f.user_id,f.date]))})
+  const perIds=hab.results.filter(h=>h.per&&!h.archived_at).map(h=>h.id) // "X a week / Y a month": every tick of the last 62 days (enough for the period of yesterday and of today), per member
+  const pt=perIds.length?(await db.prepare(`SELECT habit_id,user_id,date FROM checkins WHERE habit_id IN (${perIds.map(()=>'?').join(',')}) AND date>=? ORDER BY date`).bind(...perIds,addDays(new Date().toISOString().slice(0,10),-62)).all<any>()).results:[]
+  const ptOf=(h:any)=>{const o:Record<string,string[]>={};for(const k of pt)if(k.habit_id===h.id&&!hide.has(k.user_id))(o[k.user_id]??=[]).push(k.date);return o}
+  const withDone=(h:any)=>({...habView(h),once:!!h.once,done:Object.fromEntries(fin.filter(f=>f.habit_id===h.id&&!hide.has(f.user_id)).map(f=>[f.user_id,f.date])),...(h.per&&!h.archived_at?{pticks:ptOf(h)}:{})})
   return rooms.results.map(r=>({...r,icon_colors:r.icon_colors?JSON.parse(r.icon_colors):null,members:mem.results.filter(m=>m.room_id===r.id&&!hide.has(m.user_id)),habits:hab.results.filter(h=>h.room_id===r.id&&!h.archived_at).map(withDone),archived_habits:hab.results.filter(h=>h.room_id===r.id&&h.archived_at).map(withDone),pending:pen.results.filter(m=>m.room_id===r.id&&!hide.has(m.user_id))}))
 }
 
@@ -206,14 +213,14 @@ app.post('/api/rooms',need,async c=>{
   if(!today)return bad(c,'bad_date')
   const name=String(b.name||'').trim().slice(0,40),mode=b.mode,habits=Array.isArray(b.habits)?b.habits.slice(0,30):[]
   if(!name||(mode!=='mutual'&&mode!=='managed'))return bad(c,'invalid_room')
-  for(const h of habits)if(!String(h.title||'').trim()||!catOk(h.category)||(h.days!=null&&!maskOk(h.days))||!onceOk(h.once))return bad(c,'invalid_habit')
+  for(const h of habits)if(!String(h.title||'').trim()||!catOk(h.category)||(h.days!=null&&!maskOk(h.days))||!onceOk(h.once)||!perOk(h.per,h.target,h.once))return bad(c,'invalid_habit')
   const id=crypto.randomUUID(),db=c.env.DB
   await db.batch([
     db.prepare('INSERT INTO rooms(id,name,icon,mode,created_by,created_at) VALUES(?,?,?,?,?,?)').bind(id,name,[0,1,2].includes(b.icon)?b.icon:0,mode,uid,Date.now()),
     // in managed mode the creator holds the admin role (until a friend takes it over)
     db.prepare("INSERT INTO room_members(room_id,user_id,role,joined_at,track_to,status) VALUES(?,?,?,?,?, 'active')").bind(id,uid,mode==='managed'?'admin':'member',today,mode==='managed'?today:null),
     db.prepare('INSERT INTO invites(id,room_id,code,token,created_by) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),id,inviteCode(),randomToken(16),uid),
-    ...habits.map((h:any)=>{const hid=crypto.randomUUID();return db.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,once,valid_from) VALUES(?,?,?,?,?,?,?,?)').bind(hid,id,hid,String(h.title).trim().slice(0,80),h.category??null,h.once?127:h.days??127,h.once?1:0,today)})])
+    ...habits.map((h:any)=>{const hid=crypto.randomUUID();return db.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,once,per,target,valid_from) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(hid,id,hid,String(h.title).trim().slice(0,80),h.category??null,h.once||h.per?127:h.days??127,h.once?1:0,h.per??null,h.per?h.target:null,today)})])
   return c.json((await roomViews(db,[id],uid))[0],201)
 })
 
@@ -260,11 +267,11 @@ app.get('/api/notifications',need,async c=>{
   // the payload is only a snapshot: show the person's and the room's names as they are now
   const ids=(k:string)=>[...new Set<string>(out.map(r=>r.payload[k]).filter(Boolean))],ph=(a:string[])=>a.map(()=>'?').join(',')
   const uids=ids('user_id'),rids=ids('room_id'),db=c.env.DB
-  const [us,rs]=await Promise.all([uids.length?db.prepare(`SELECT id,username,display_name FROM users WHERE id IN (${ph(uids)})`).bind(...uids).all<any>():{results:[] as any[]},
+  const [us,rs]=await Promise.all([uids.length?db.prepare(`SELECT id,username,display_name,avatar_color FROM users WHERE id IN (${ph(uids)})`).bind(...uids).all<any>():{results:[] as any[]},
     rids.length?db.prepare(`SELECT id,name FROM rooms WHERE id IN (${ph(rids)})`).bind(...rids).all<any>():{results:[] as any[]}])
   for(const r of out){
     const u=us.results.find(x=>x.id===r.payload.user_id),m=rs.results.find(x=>x.id===r.payload.room_id)
-    if(u){r.payload.username=u.username;r.payload.display_name=u.display_name}
+    if(u){r.payload.username=u.username;r.payload.display_name=u.display_name;r.payload.avatar_color=u.avatar_color}
     if(m)r.payload.room_name=m.name}
   return c.json(out)
 })
@@ -275,7 +282,7 @@ app.get('/api/me/history',need,async c=>{ // everything the Profile page needs, 
   const uid=c.get('uid'),db=c.env.DB
   const [mem,habits,done]=await Promise.all([
     db.prepare(`SELECT m.room_id,m.joined_at,m.left_at,${WIN_FROM} AS win_from,${WIN_TO} AS win_to,m.count_on_profile,r.name FROM room_members m JOIN rooms r ON r.id=m.room_id WHERE m.user_id=? AND m.status IN ('active','archived') AND m.joined_at IS NOT NULL`).bind(uid).all(),
-    db.prepare(`SELECT h.id,h.room_id,h.origin_id,h.title,h.category,h.days,h.once,h.valid_from,h.archived_at FROM habits h JOIN room_members m ON m.room_id=h.room_id AND m.user_id=? AND m.status IN ('active','archived') WHERE ${ASSIGNED_TO_ME}`).bind(uid).all(),
+    db.prepare(`SELECT h.id,h.room_id,h.origin_id,h.title,h.category,h.days,h.once,h.per,h.target,h.valid_from,h.archived_at FROM habits h JOIN room_members m ON m.room_id=h.room_id AND m.user_id=? AND m.status IN ('active','archived') WHERE ${ASSIGNED_TO_ME}`).bind(uid).all(),
     db.prepare('SELECT habit_id,date FROM checkins WHERE user_id=?').bind(uid).all<{habit_id:string;date:string}>()])
   return c.json({rooms:mem.results,habits:habits.results,done:done.results.map(d=>[d.habit_id,d.date])})
 })
@@ -363,11 +370,11 @@ app.post('/api/rooms/:id/archive/delete',need,async c=>{
 // ---------- habits (versioned) ----------
 app.post('/api/rooms/:id/habits',need,async c=>{
   const b=await body(c),room=c.req.param('id')!,today=clientToday(b.today),title=String(b.title||'').trim().slice(0,80)
-  if(!today||!title||!catOk(b.category)||(b.days!=null&&!maskOk(b.days))||!onceOk(b.once))return bad(c,'invalid_habit')
+  if(!today||!title||!catOk(b.category)||(b.days!=null&&!maskOk(b.days))||!onceOk(b.once)||!perOk(b.per,b.target,b.once))return bad(c,'invalid_habit')
   if(!await canEditHabits(c,room,c.get('uid')))return no(c,room)
   const as=await assignOf(c.env.DB,room,b.assigned_to);if(as===false)return bad(c,'invalid_assign')
   const id=crypto.randomUUID()
-  await c.env.DB.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,once,assigned_to,valid_from) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,room,id,title,b.category??null,b.once?127:b.days??127,b.once?1:0,as,today).run()
+  await c.env.DB.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,once,per,target,assigned_to,valid_from) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,room,id,title,b.category??null,b.once||b.per?127:b.days??127,b.once?1:0,b.per??null,b.per?b.target:null,as,today).run()
   return c.json({id},201)
 })
 
@@ -379,15 +386,16 @@ app.patch('/api/habits/:id',need,async c=>{
   if(!await canEditHabits(c,h.room_id,c.get('uid')))return no(c,h.room_id)
   if(b.archived===true){await db.prepare('UPDATE habits SET archived_at=? WHERE id=?').bind(today,h.id).run();return c.json({ok:true})}
   if(!onceOk(b.once))return bad(c,'invalid_habit')
-  const once=b.once===undefined?h.once:b.once?1:0,title=String(b.title??h.title).trim().slice(0,80),category=b.category===undefined?h.category:b.category,days=once?127:b.days??(h.once?127:h.days)
-  if(!title||!catOk(category)||!maskOk(days))return bad(c,'invalid_habit')
+  const once=b.once===undefined?h.once:b.once?1:0,per=b.per===undefined?h.per:b.per,target=b.target===undefined?h.target:b.target,title=String(b.title??h.title).trim().slice(0,80),category=b.category===undefined?h.category:b.category,days=once||per?127:b.days??(h.once||h.per?127:h.days)
+  if(!title||!catOk(category)||!maskOk(days)||!perOk(per,per?target:null,once))return bad(c,'invalid_habit')
   const as=b.assigned_to===undefined?h.assigned_to:await assignOf(db,h.room_id,b.assigned_to);if(as===false)return bad(c,'invalid_assign')
-  if(title===h.title&&category===h.category&&days===h.days&&once===h.once&&as===h.assigned_to)return c.json({id:h.id})
-  if(h.valid_from===today||(h.once&&once)){ // same-day edit, or a "once" habit that stays one (it has no schedule history): change in place so ticks keep their habit
-    await db.prepare('UPDATE habits SET title=?,category=?,days=?,once=?,assigned_to=? WHERE id=?').bind(title,category,days,once,as,h.id).run();return c.json({id:h.id})}
+  const tg=per?target:null
+  if(title===h.title&&category===h.category&&days===h.days&&once===h.once&&per===h.per&&tg===h.target&&as===h.assigned_to)return c.json({id:h.id})
+  if(h.valid_from===today||(h.once&&once)||(h.per&&per===h.per)){ // same-day edit, or a "once" / "X a week" habit that stays what it is (no weekday history): change in place so ticks keep their habit
+    await db.prepare('UPDATE habits SET title=?,category=?,days=?,once=?,per=?,target=?,assigned_to=? WHERE id=?').bind(title,category,days,once,per??null,tg,as,h.id).run();return c.json({id:h.id})}
   const id=crypto.randomUUID()
   await db.batch([db.prepare('UPDATE habits SET archived_at=? WHERE id=?').bind(today,h.id),
-    db.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,once,assigned_to,valid_from) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,h.room_id,h.origin_id,title,category,days,once,as,today)])
+    db.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,once,per,target,assigned_to,valid_from) VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind(id,h.room_id,h.origin_id,title,category,days,once,per??null,tg,as,today)])
   return c.json({id})
 })
 /** Take an archived habit back. A normal habit gets a fresh version from today (the days it was archived stay out of the statistics); a "once" habit simply comes back. */
@@ -397,7 +405,7 @@ app.post('/api/habits/:id/unarchive',need,async c=>{
   const h=await db.prepare(`SELECT * FROM habits h WHERE id=? AND archived_at IS NOT NULL AND ${LAST_VERSION}`).bind(c.req.param('id')!).first<any>()
   if(!h)return bad(c,'not_found',404)
   if(!await canEditHabits(c,h.room_id,c.get('uid')))return no(c,h.room_id)
-  if(h.once){await db.prepare('UPDATE habits SET archived_at=NULL WHERE id=?').bind(h.id).run();return c.json({id:h.id})}
+  if(h.once||h.per){await db.prepare('UPDATE habits SET archived_at=NULL WHERE id=?').bind(h.id).run();return c.json({id:h.id})}
   const id=crypto.randomUUID()
   await db.prepare('INSERT INTO habits(id,room_id,origin_id,title,category,days,once,assigned_to,valid_from) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,h.room_id,h.origin_id,h.title,h.category,h.days,0,h.assigned_to,today).run()
   return c.json({id})
@@ -422,10 +430,12 @@ app.post('/api/habits/:id/checkin',need,async c=>{
   if(h.mode==='managed'&&m.role==='admin')return bad(c,'forbidden',403) // managed: only non-admin members tick
   const as=parseAssign(h.assigned_to);if(h.mode==='managed'&&as&&!as.includes(uid))return bad(c,'not_assigned',403) // only the assignees get a box
   if(!inWin(date,m))return bad(c,'habit_not_active') // before I joined, or while I was the admin
-  if(date<h.valid_from||(h.archived_at&&date>=h.archived_at)||(!h.once&&!(h.days>>wday(date)&1)))return bad(c,'habit_not_active') // "once" has no weekdays
+  if(date<h.valid_from||(h.archived_at&&date>=h.archived_at)||(!h.once&&!h.per&&!(h.days>>wday(date)&1)))return bad(c,'habit_not_active') // "once" and "X a week / Y a month" have no weekdays
   const del=await db.prepare('DELETE FROM checkins WHERE habit_id=? AND user_id=? AND date=?').bind(h.id,uid,date).run()
   if(del.meta.changes)return c.json({done:false})
   if(h.once&&await db.prepare('SELECT 1 FROM checkins WHERE habit_id=? AND user_id=?').bind(h.id,uid).first())return bad(c,'already_done',409) // done once, on another day
+  if(h.per){const [ps,pe]=periodOf(date,h.per),n=await db.prepare('SELECT COUNT(*) AS n FROM checkins WHERE habit_id=? AND user_id=? AND date BETWEEN ? AND ?').bind(h.id,uid,ps,pe).first<{n:number}>()
+    if((n?.n??0)>=h.target)return bad(c,'already_done',409)} // this week / month is already complete
   await db.prepare('INSERT INTO checkins(id,habit_id,user_id,date,created_at) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),h.id,uid,date,Date.now()).run()
   return c.json({done:true})
 })
@@ -438,7 +448,7 @@ app.get('/api/rooms/:id/checkins',need,async c=>{
   const db=c.env.DB
   const [ticks,habits]=await Promise.all([
     db.prepare("SELECT k.habit_id,k.user_id,k.date FROM checkins k JOIN habits h ON h.id=k.habit_id JOIN room_members m ON m.room_id=h.room_id AND m.user_id=k.user_id AND m.status='active' WHERE h.room_id=? AND k.date BETWEEN ? AND ?").bind(room,from,to).all(),
-    db.prepare('SELECT id,origin_id,title,category,days,once,assigned_to,valid_from,archived_at FROM habits WHERE room_id=? AND (archived_at IS NULL OR archived_at>?) ').bind(room,from).all()])
+    db.prepare('SELECT id,origin_id,title,category,days,once,per,target,assigned_to,valid_from,archived_at FROM habits WHERE room_id=? AND (archived_at IS NULL OR archived_at>?) ').bind(room,from).all()])
   const hide=await blockedWith(db,c.get('uid'))
   return c.json({checkins:ticks.results.filter((k:any)=>!hide.has(k.user_id)),habits:habits.results.map(habView)})
 })
@@ -548,7 +558,7 @@ app.get('/api/users/:username/history',need,async c=>{
   if(!await canSee(db,uid,u))return bad(c,'forbidden',403)
   const [rooms,habits,done]=await Promise.all([
     db.prepare(`SELECT m.room_id,'' AS name,m.joined_at,m.left_at,${WIN_FROM} AS win_from,${WIN_TO} AS win_to,m.count_on_profile FROM room_members m WHERE m.user_id=? AND m.status IN ('active','archived') AND m.joined_at IS NOT NULL AND m.count_on_profile=1`).bind(u.id).all(),
-    db.prepare(`SELECT h.id,h.room_id,h.origin_id,'' AS title,h.category,h.days,h.once,h.valid_from,h.archived_at FROM habits h JOIN room_members m ON m.room_id=h.room_id AND m.user_id=? AND m.status IN ('active','archived') AND m.joined_at IS NOT NULL AND m.count_on_profile=1 WHERE ${ASSIGNED_TO_ME}`).bind(u.id).all(),
+    db.prepare(`SELECT h.id,h.room_id,h.origin_id,'' AS title,h.category,h.days,h.once,h.per,h.target,h.valid_from,h.archived_at FROM habits h JOIN room_members m ON m.room_id=h.room_id AND m.user_id=? AND m.status IN ('active','archived') AND m.joined_at IS NOT NULL AND m.count_on_profile=1 WHERE ${ASSIGNED_TO_ME}`).bind(u.id).all(),
     db.prepare("SELECT k.habit_id,k.date FROM checkins k JOIN habits h ON h.id=k.habit_id JOIN room_members m ON m.room_id=h.room_id AND m.user_id=k.user_id AND m.status IN ('active','archived') AND m.joined_at IS NOT NULL AND m.count_on_profile=1 WHERE k.user_id=?").bind(u.id).all<{habit_id:string;date:string}>()])
   return c.json({rooms:rooms.results,habits:habits.results,done:done.results.map(d=>[d.habit_id,d.date])})
 })

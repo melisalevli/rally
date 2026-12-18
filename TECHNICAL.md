@@ -125,7 +125,7 @@ All paths start with `/api`. Routes marked *public* need no session.
 | `rooms` | name, icon, mode |
 | `room_members` | role, status (`pending`, `active`, `archived`), tracking window |
 | `invites` | one code and one link token per room |
-| `habits` | versioned habits, weekday mask, `once` flag, assignees |
+| `habits` | versioned habits, weekday mask, `once` flag, `per` and `target` (week / month goals), assignees |
 | `checkins` | one row per habit, user and date |
 | `follows`, `blocks` | social relations |
 | `room_invites_direct` | invites sent to a friend |
@@ -172,6 +172,8 @@ Removing a member replaces the room's code and link. Leaving, removal and room d
 
 **Once habits.** A habit created with the "Once" option (`habits.once = 1`, weekday mask left at 127) has no schedule. It stays on a member's list until they tick it, and the server accepts a single check-in per member for it, ignoring the weekday (`409 already_done` after that). The tick date is the completion date: the habit still shows, ticked, on that day and is gone from the next one. Editing a once habit changes it in place, unless its type changes, which creates a new version.
 
+**Week and month goals ("X a week", "Y a month").** A habit with `per = 'week'` or `'month'` and a `target` (1 to 7, or 1 to 31) is a goal for each calendar week (Monday to Sunday) or calendar month, not a rolling 7 or 30 days. It is created once and returns at the start of every period. The goal is reached with `target` ticks on different days of the period; each tick is a normal check-in (`once = 0`, `days = 127`, the weekday is ignored). Once the goal is reached the habit leaves the list for the rest of the period (it still shows, ticked, on the day it was reached), and a further tick in that period is refused (`409 already_done`). `per` and `once` exclude each other, and `target` is required with `per` (otherwise `invalid_habit`). Editing a goal changes it in place; switching it to another kind of habit creates a new version. Nothing is stored for Completed or Missed: both are worked out from the ticks (see Statistics). Room responses carry `pticks` (user id to their ticks of the last 62 days) for these habits.
+
 **Archive, unarchive and delete.** Archiving ends the current version (`archived_at`). Unarchiving a once habit reopens it in place. Unarchiving any other habit inserts a new version that starts today, so past days keep their old schedule. Deleting removes every version of the habit (all rows with the same `origin_id`) and all their check-ins. Room responses list the active habits and, separately, the archived ones (the last version of each archived habit).
 
 ## 8. Statistics
@@ -182,6 +184,7 @@ Profile statistics are calculated in the browser (`stats.ts`) from `/me/history`
 - **Completion rate:** completed items divided by all items.
 - **Perfect day:** every item that day is done.
 - **Streak:** consecutive perfect days. Days with nothing scheduled are skipped, and an unfinished today does not break the streak.
+- **Week and month goals:** each period is one item. Reached: Completed, dated the day of the last needed tick, counted at once. Not reached when the period is over (from the first day of the next week or month): Missed, dated the period's last day. A period in progress counts as neither. A goal created or joined mid-period starts with that period and keeps the full target; archiving a goal or leaving the room before the period ends adds no Missed.
 - **Breakdowns:** totals per month and per category.
 
 Other people's statistics include only rooms they chose to count on their profile, and exclude room names and habit titles.
