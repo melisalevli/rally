@@ -62,11 +62,11 @@ export function RoomSettings({id}:{id:string}){
         {inv&&<div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',gap:12}}><div className="code">{inv.code}</div>
           <div className="acts"><button type="button" className="pill" onClick={()=>copy('c',inv.code)}>{copied==='c'?t('copied'):t('copy')}</button><button type="button" className="pill" onClick={async()=>{if(locked){flash();return}setInv(await renewInvite(r.id))}}>{t('renew')}</button></div></div>}</section>
       <section className="card stack o4"><h2>{t('hab')}</h2><Lock on={locked} flash={flash}><div className="hgrid">
-        {r.habits.map(h=><Row key={h.id} h={h} people={assignable?people:undefined} onCommit={commitOld(h)} after={<span className="acts"><button type="button" className="pill" onClick={()=>editHabit(h.id,{archived:true})}>{t('arch')}</button><Trash msg={t('delh')} onDelete={()=>deleteHabit(h.id).catch(e=>flash(errMsg(e)))}/></span>}/>)}
+        {r.habits.map(h=><Row key={h.origin??h.id} h={h} people={assignable?people:undefined} onCommit={commitOld(h)} after={<span className="acts"><button type="button" className="pill" onClick={()=>editHabit(h.id,{archived:true})}>{t('arch')}</button><Trash msg={t('delh')} onDelete={()=>deleteHabit(h.id).catch(e=>flash(errMsg(e)))}/></span>}/>)}
         {drafts.map(h=><Row key={h.id} h={h} people={assignable?people:undefined} onCommit={commitNew} after={<button type="button" className="ib" aria-label={t('rm')} onClick={()=>setDrafts(d=>d.filter(x=>x.id!==h.id))}><X/></button>}/>)}
         <div className="add"><button type="button" className="pill" onClick={()=>setDrafts(d=>[...d,blank()])}>+ {t('addh')}</button>{assignable&&!locked&&<button type="button" className="pill" onClick={()=>setDrafts(d=>[...d,{...blank(),assign:[]}])}>+ {t('asg')}</button>}</div></div></Lock></section>
       <section className="card stack o4 o4b"><h2>{t('arch_h')}</h2><Lock on={locked} flash={flash}>{r.archivedHabits.length?<div className="hgrid">
-        {r.archivedHabits.map(h=><div key={h.id} className="row"><span className="hn ahn">{h.name}{h.once&&<span className="tag">{t('once')}</span>}</span>
+        {r.archivedHabits.map(h=><div key={h.origin??h.id} className="row"><span className="hn ahn">{h.name}{h.once&&<span className="tag">{t('once')}</span>}</span>
           <span className="acts"><button type="button" className="pill" onClick={()=>unarchiveHabit(h.id).catch(e=>flash(errMsg(e)))}>{t('unarch')}</button><Trash msg={t('delh')} onDelete={()=>deleteHabit(h.id).catch(e=>flash(errMsg(e)))}/></span></div>)}</div>
         :<p className="hint">{t('arch_none')}</p>}</Lock></section></div></div>
     {toast&&<div className="toast" role="status">{toast}</div>}</div>

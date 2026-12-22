@@ -12,7 +12,7 @@ function CatSelect({value,onChange}:{value:number;onChange:(v:number)=>void}){
   return <span className="ddw hxw" ref={ref}>
     <button type="button" className="hxs" aria-haspopup="listbox" aria-expanded={open} onClick={()=>setOpen(o=>!o)}>{value<0?t('cat_l'):cats[value]}</button>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
-    {open&&<ul className="ddl" role="listbox">{CAT_ORDER.map(i=><li key={i}><button type="button" role="option" className="ddi" aria-selected={i===value} onClick={()=>{onChange(i);setOpen(false)}}>{cats[i]}</button></li>)}</ul>}</span>
+    {open&&<ul className="ddl" role="listbox">{CAT_ORDER.map(i=><li key={i}><button type="button" role="option" className="ddi" aria-selected={i===value} onClick={()=>onChange(i)}>{cats[i]}</button></li>)}</ul>}</span>
 }
 /** One habit: name, then (managed rooms with several members) Who, Days and Category dropdowns inside the same box. onCommit fires when the name loses focus or a dropdown changes (used to save to the API). */
 export function HabitRow({h,onChange,onCommit,people}:{h:Habit;onChange:(h:Habit)=>void;onCommit?:(h:Habit)=>void;people?:Person[]}){

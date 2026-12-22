@@ -186,7 +186,7 @@ async function roomViews(db:D1Database,ids:string[],viewer:string){
   const [rooms,mem,hab,pen]=await Promise.all([
     db.prepare(`SELECT * FROM rooms WHERE id IN (${q})`).bind(...ids).all<any>(),
     db.prepare(`SELECT m.room_id,m.user_id,m.role,m.track_from,m.track_to,u.username,u.display_name,u.avatar_color FROM room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id IN (${q}) AND m.status='active' ORDER BY m.joined_at`).bind(...ids).all<any>(),
-    db.prepare(`SELECT * FROM habits h WHERE room_id IN (${q}) AND (archived_at IS NULL OR ${LAST_VERSION})`).bind(...ids).all<any>(),
+    db.prepare(`SELECT * FROM habits h WHERE room_id IN (${q}) AND (archived_at IS NULL OR ${LAST_VERSION}) ORDER BY (SELECT MIN(o.rowid) FROM habits o WHERE o.origin_id=h.origin_id),h.rowid`).bind(...ids).all<any>(),
     db.prepare(`SELECT m.room_id,m.user_id,u.display_name FROM room_members m JOIN users u ON u.id=m.user_id WHERE m.room_id IN (${q}) AND m.status='pending'`).bind(...ids).all<any>()])
   const onceIds=hab.results.filter(h=>h.once&&!h.archived_at).map(h=>h.id) // who finished which "once" habit, and on which day (they leave the list the day after)
   const fin=onceIds.length?(await db.prepare(`SELECT habit_id,user_id,MIN(date) AS date FROM checkins WHERE habit_id IN (${onceIds.map(()=>'?').join(',')}) GROUP BY habit_id,user_id`).bind(...onceIds).all<any>()).results:[]

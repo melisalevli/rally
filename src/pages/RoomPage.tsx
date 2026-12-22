@@ -15,7 +15,7 @@ type Day='today'|'yest'
 /** the history is fetched from 6 days before the month starts, so a week that began in the previous month is complete */
 const FROM0=(y:number,m:number)=>{const d=new Date(y,m,-5);return iso(d.getFullYear(),d.getMonth(),d.getDate())}
 function History({room,day,setDay}:{room:Room;day:Day;setDay:(d:Day)=>void}){
-  const {t,lang,days:wd}=useApp(),{ticks,toggle,tickDay,hist}=useStore(),names=useNames(room),all=names.map((_,p)=>p)
+  const {t,lang,days:wd}=useApp(),{ticks,toggle,tickDay,hist}=useStore(),names=useNames(room),all=names.map((_,p)=>p).filter(p=>!(room.mode==='managed'&&room.isAdmin[p])) // managed: the admin has no tasks, so no heatmap / table of their own
   const [view,setView]=useState<'map'|'table'>('map'),[who,setWho]=useState(-1),[mk,setMk]=useState(CUR),[sel,setSel]=useState(TODAY.d)
   const [data,setData]=useState<{vers:V[];set:Set<string>}>({vers:[],set:new Set()}),[Y,Mo]=ym(mk)
   useEffect(()=>{let live=true // one request per month: ticks of everyone + the habit versions of that month

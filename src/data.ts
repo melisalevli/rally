@@ -1,7 +1,7 @@
 import {progress} from './period'
 import type {Per} from './period'
 export type Mode='mutual'|'managed'
-export interface Habit{id:string;name:string;short:string;cat:number;days:number[]|null;archived?:boolean;assign?:string[]|null;once?:boolean;done?:Record<string,string>;per?:Per;n?:string;target?:number;pticks?:Record<string,string[]>} // per/target (n = the number as typed): "X a week" / "Y a month", pticks = user id -> their ticks of the last 62 days.
+export interface Habit{id:string;name:string;short:string;cat:number;days:number[]|null;archived?:boolean;assign?:string[]|null;once?:boolean;done?:Record<string,string>;per?:Per;n?:string;target?:number;pticks?:Record<string,string[]>;origin?:string} // origin = id of the habit's first version (stays the same when an edit creates a new version); per/target (n = the number as typed): "X a week" / "Y a month", pticks = user id -> their ticks of the last 62 days.
 // once: no weekdays, stays on the list until ticked (done = user id -> the day they ticked it). days: 0 Mon..6 Sun, null/[] = every day. assign (managed rooms): user ids who get a tick box; null/undefined = every non-admin member
 /** A member's tracking override: habits count for them on days d with from <= d < to ('YYYY-MM-DD'; null = open). A managed-room admin has nothing counting until the role is handed over. */
 export interface Win{from:string|null;to:string|null}
