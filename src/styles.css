@@ -1096,3 +1096,15 @@ html{touch-action:pan-x pan-y}
 .car-t.car-x .car-o,.auth .car-t.car-x .car-o{position:absolute;left:50%;top:28px;margin-left:-75px;transition:none}
 .car-t.car-x .car-p,.auth .car-t.car-x .car-p{transition:none}
 .car-i.fi,.auth .car-i.fi{animation-duration:.12s}
+.hbr{display:grid;gap:8px;min-width:0}
+.hxg,.auth .hxg{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;max-width:100%}
+.hxg .hxw{flex:none;max-width:none;margin:0}
+.hxg .hxs,.hxg .dyw .hxs{box-sizing:border-box;width:112px;min-height:40px;padding:0 28px 0 12px}
+.hxg .hxw svg{right:10px}
+.hxa{display:inline-flex;align-items:center;gap:8px;margin-left:auto}
+.hxa .ib{width:40px;height:40px}
+.hxa .ib svg{width:20px}
+.hgrid>.row{padding:10px 0}
+.hxe{margin:0}
+.hxa .pill.tr{min-height:40px;min-width:40px;padding:0;justify-content:center}
+.hgrid>.row,.hgrid>.row+.row{border:0;padding:10px 0}

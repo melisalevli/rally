@@ -20,8 +20,7 @@ export function NewRoom(){
     <><div className="mcs">{(['mutual','managed'] as Mode[]).map(m=><button key={m} type="button" className="mc" aria-pressed={mode===m} onClick={()=>setMode(m)}><h2>{t(m)}</h2><p>{t(m==='mutual'?'mut_d':'man_d')}</p></button>)}</div>
       {mode==='managed'&&<div><div className="lb">{t('adq')}</div><div className="seg" role="group">{[[0,t('me')],[1,t('fr')]].map(([v,l])=><button key={v} type="button" aria-pressed={admin===v} onClick={()=>setAdmin(+v)}>{l}</button>)}</div>{admin===1&&<p className="hint">{t('adh')}</p>}</div>}
       <p className="hint">{t('lock')}</p></>,
-    <>{hs.map((h,i)=><div key={h.id} className="hrow"><HabitRow h={h} onChange={x=>setHs(a=>a.map((y,j)=>j===i?x:y))}/>
-      <button type="button" className="ib" aria-label={t('rm')} onClick={()=>setHs(a=>a.filter((_,j)=>j!==i))}><X/></button></div>)}
+    <>{hs.map((h,i)=><div key={h.id}><HabitRow h={h} onChange={x=>setHs(a=>a.map((y,j)=>j===i?x:y))} actions={<button type="button" className="ib" aria-label={t('rm')} onClick={()=>setHs(a=>a.filter((_,j)=>j!==i))}><X/></button>}/></div>)}
       <div><button type="button" className="pill" onClick={()=>setHs(a=>[...a,blank()])}>+ {t('addh')}</button></div></>]
   return <div className="form"><h2 className="ft">{t('start')}</h2>
     <div className="steps">{[0,1,2].map(i=><span key={i} className={i<=s?'on':''}/>)}</div><p className="hint">{t('step')} {s+1}/3 · {t('stp'+s)}</p>

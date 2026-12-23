@@ -7,24 +7,34 @@ import {perOk} from '../data'
 import type {Habit} from '../data'
 import {Orb,Tgl,X,col,useInit,useNames} from '../components/bits'
 import {HabitRow} from '../components/HabitRow'
-import {Trash} from '../components/Trash'
+import {Confirm,TrashBtn} from '../components/Trash'
 import type {Person} from '../components/PeopleSelect'
 import {blank} from './NewRoom'
+const ARCH=<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="4.5" rx="1"/><path d="M5 8.5V18a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8.5"/><path d="M10 12.5h4"/></svg>
 const Lock=({on,flash,children}:{on:boolean;flash:()=>void;children:ReactNode})=>
   <div onClickCapture={(e:MouseEvent)=>{if(on){e.stopPropagation();e.preventDefault();flash()}}}>{children}</div>
 const payload=(h:Habit)=>({title:h.name.trim(),category:h.cat<0?null:h.cat,days:h.once||h.per?127:daysToMask(h.days),once:!!h.once,per:h.per??null,target:h.per?+h.n!:null,assigned_to:h.assign&&h.assign.length?h.assign:null})
 const unassigned=(h:Habit)=>!!h.assign&&h.assign.length===0 // an "Assign task" row where nobody is picked yet: not saved until someone is
 /** A habit row keeps its own draft while typing and saves when you leave the box or change a dropdown. */
-function Row({h,onCommit,after,people}:{h:Habit;onCommit:(h:Habit)=>void;after:ReactNode;people?:Person[]}){
-  const [d,setD]=useState(h)
-  return <div className="row"><div className="stack"><HabitRow h={d} onChange={setD} onCommit={onCommit} people={people}/></div>{after}</div>
+function Row({h,onCommit,after,people,onDelete,delMsg}:{h:Habit;onCommit:(h:Habit)=>void;after:ReactNode;people?:Person[];onDelete?:()=>unknown;delMsg?:string}){
+  const [d,setD]=useState(h),[ask,setAsk]=useState(false)
+  // the delete question opens under the row, so the buttons next to the dropdowns never move
+  return <div className="row"><div className="stack"><HabitRow h={d} onChange={setD} onCommit={onCommit} people={people} actions={<>{after}{onDelete&&<TrashBtn onClick={()=>setAsk(true)}/>}</>}/>
+    {ask&&onDelete&&<Confirm msg={delMsg} onYes={async()=>{await onDelete();setAsk(false)}} onNo={()=>setAsk(false)}/>}</div></div>
+}
+/** an archived habit: Unarchive / delete, with the delete question under the row */
+function ArchRow({h,onUnarch,onDelete}:{h:Habit;onUnarch:()=>unknown;onDelete:()=>unknown}){
+  const {t}=useApp(),[ask,setAsk]=useState(false)
+  return <div className="row"><span className="hn ahn">{h.name}{h.once&&<span className="tag">{t('once')}</span>}</span>
+    <span className="acts"><button type="button" className="pill" onClick={onUnarch}>{t('unarch')}</button><TrashBtn onClick={()=>setAsk(true)}/></span>
+    {ask&&<Confirm msg={t('delh')} onYes={async()=>{await onDelete();setAsk(false)}} onNo={()=>setAsk(false)}/>}</div>
 }
 /** Same layout as the prototype: two independent columns (left: General, My settings, Danger zone; right: Members, Invite code, Habits).
  *  On a phone they stack in this order: General, Members, Invite code, Habits, My settings, Danger zone. */
 export function RoomSettings({id}:{id:string}){
   const {t}=useApp(),{rooms,profile,setProfile,editRoom,addHabit,editHabit,decide,leaveRoom,deleteRoom,renewInvite,removeMember,transferAdmin,unarchiveHabit,deleteHabit}=useStore(),r=rooms.find(x=>x.id===id),names=useNames(r),ini=useInit(r)
   const [name,setName]=useState(r?.name??''),[icon,setIcon]=useState(r?.icon??0),[c1,setC1]=useState(r?.iconColors?.[0]??profile.color),[c2,setC2]=useState(r?.iconColors?.[1]??'#78A98A')
-  const [drafts,setDrafts]=useState<Habit[]>([]),[dz,setDz]=useState(''),[toast,setToast]=useState(''),[xf,setXf]=useState(''),tm=useRef(0)
+  const [drafts,setDrafts]=useState<Habit[]>([]),[dz,setDz]=useState(''),[toast,setToast]=useState(''),[xf,setXf]=useState(''),tm=useRef(0),saving=useRef(new Set<string>()) // drafts being saved: the row stays on screen until the server has it, and is never saved twice
   const [inv,setInv]=useState<{code:string;token:string}|null>(null),[copied,setCopied]=useState('')
   const [saved,setSaved]=useState(false);useEffect(()=>setSaved(false),[name,icon,c1,c2]) // the button says Saved until the next change
   useEffect(()=>{api<{code:string;token:string}>('GET',`/rooms/${id}/invite`).then(setInv).catch(()=>{})},[id])
@@ -35,7 +45,8 @@ export function RoomSettings({id}:{id:string}){
   const people:Person[]=r.memberIds.map((id,p)=>({id,name:names[p]})).filter((_,p)=>!r.isAdmin[p]),assignable=r.mode==='managed'&&people.length>1
   const copy=(k:string,v:string)=>{navigator.clipboard?.writeText(v);setCopied(k);setTimeout(()=>setCopied(''),1500)}
   const commitOld=(orig:Habit)=>(h:Habit)=>{if(h.name.trim()&&!unassigned(h)&&perOk(h)&&JSON.stringify(payload(h))!==JSON.stringify(payload(orig)))editHabit(orig.id,payload(h))}
-  const commitNew=async(h:Habit)=>{if(!h.name.trim()||unassigned(h)||!perOk(h))return;setDrafts(d=>d.filter(x=>x.id!==h.id));await addHabit(r.id,payload(h))}
+  const commitNew=async(h:Habit)=>{if(!h.name.trim()||unassigned(h)||!perOk(h)||saving.current.has(h.id))return;saving.current.add(h.id)
+    try{await addHabit(r.id,payload(h));setDrafts(d=>d.filter(x=>x.id!==h.id))}catch(e){flash(errMsg(e))}finally{saving.current.delete(h.id)}}
   const danger=(k:string,l:string,fn:()=>Promise<void>)=>dz===k?<div className="row"><span>{t('sure')}</span><span className="acts"><button type="button" className="pill dg" onClick={async()=>{try{await fn();location.hash='rooms'}catch(e){setDz('');flash(errMsg(e))}}}>{t('yes')}</button><button type="button" className="pill" onClick={()=>setDz('')}>{t('no')}</button></span></div>
     :<button type="button" className="pill dg" onClick={()=>setDz(k)}>{l}</button>
   return <div className="form wide"><div><h2 className="ft">{t('roomset')}</h2><p className="hint">{r.name} · {t(r.mode)}</p></div>
@@ -62,12 +73,11 @@ export function RoomSettings({id}:{id:string}){
         {inv&&<div style={{display:'flex',flexDirection:'column',alignItems:'flex-end',gap:12}}><div className="code">{inv.code}</div>
           <div className="acts"><button type="button" className="pill" onClick={()=>copy('c',inv.code)}>{copied==='c'?t('copied'):t('copy')}</button><button type="button" className="pill" onClick={async()=>{if(locked){flash();return}setInv(await renewInvite(r.id))}}>{t('renew')}</button></div></div>}</section>
       <section className="card stack o4"><h2>{t('hab')}</h2><Lock on={locked} flash={flash}><div className="hgrid">
-        {r.habits.map(h=><Row key={h.origin??h.id} h={h} people={assignable?people:undefined} onCommit={commitOld(h)} after={<span className="acts"><button type="button" className="pill" onClick={()=>editHabit(h.id,{archived:true})}>{t('arch')}</button><Trash msg={t('delh')} onDelete={()=>deleteHabit(h.id).catch(e=>flash(errMsg(e)))}/></span>}/>)}
+        {r.habits.map(h=><Row key={h.origin??h.id} h={h} people={assignable?people:undefined} onCommit={commitOld(h)} delMsg={t('delh')} onDelete={()=>deleteHabit(h.id).catch(e=>flash(errMsg(e)))} after={<button type="button" className="ib" aria-label={t('arch')} title={t('arch')} onClick={()=>editHabit(h.id,{archived:true})}>{ARCH}</button>}/>)}
         {drafts.map(h=><Row key={h.id} h={h} people={assignable?people:undefined} onCommit={commitNew} after={<button type="button" className="ib" aria-label={t('rm')} onClick={()=>setDrafts(d=>d.filter(x=>x.id!==h.id))}><X/></button>}/>)}
         <div className="add"><button type="button" className="pill" onClick={()=>setDrafts(d=>[...d,blank()])}>+ {t('addh')}</button>{assignable&&!locked&&<button type="button" className="pill" onClick={()=>setDrafts(d=>[...d,{...blank(),assign:[]}])}>+ {t('asg')}</button>}</div></div></Lock></section>
       <section className="card stack o4 o4b"><h2>{t('arch_h')}</h2><Lock on={locked} flash={flash}>{r.archivedHabits.length?<div className="hgrid">
-        {r.archivedHabits.map(h=><div key={h.origin??h.id} className="row"><span className="hn ahn">{h.name}{h.once&&<span className="tag">{t('once')}</span>}</span>
-          <span className="acts"><button type="button" className="pill" onClick={()=>unarchiveHabit(h.id).catch(e=>flash(errMsg(e)))}>{t('unarch')}</button><Trash msg={t('delh')} onDelete={()=>deleteHabit(h.id).catch(e=>flash(errMsg(e)))}/></span></div>)}</div>
+        {r.archivedHabits.map(h=><ArchRow key={h.origin??h.id} h={h} onUnarch={()=>unarchiveHabit(h.id).catch(e=>flash(errMsg(e)))} onDelete={()=>deleteHabit(h.id).catch(e=>flash(errMsg(e)))}/>)}</div>
         :<p className="hint">{t('arch_none')}</p>}</Lock></section></div></div>
     {toast&&<div className="toast" role="status">{toast}</div>}</div>
 }
